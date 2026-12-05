@@ -1,4 +1,3 @@
-
 import os
 import sys
 import requests
@@ -42,23 +41,14 @@ def check_settings():
 
 
 def find_video():
-    possible_paths = [
-        VIDEO_FILE,
-        Path("out/final_morning.mp4"),
-        Path("out/final_evening.mp4"),
-    ]
+    print("\nभिडियो खोजिँदैछ:", VIDEO_FILE)
 
-    print("\nभिडियो खोजिँदैछ...")
-
-    for path in possible_paths:
-        print("Checking:", path)
-
-        if path.is_file():
-            print("भिडियो भेटियो:", path)
-            return path
+    if VIDEO_FILE.is_file():
+        print("भिडियो भेटियो:", VIDEO_FILE)
+        return VIDEO_FILE
 
     raise FileNotFoundError(
-        "भिडियो भेटिएन। make_video.py सफल भएको जाँच गर्नुहोस्।"
+        f"यो संस्करणको भिडियो भेटिएन: {VIDEO_FILE}"
     )
 
 
@@ -122,10 +112,14 @@ def publish_video(video_file):
         )
 
     if response.status_code not in (200, 201):
-        raise RuntimeError("Facebook Upload Error: " + str(result))
+        raise RuntimeError(
+            "Facebook Upload Error: " + str(result)
+        )
 
     if "id" not in result:
-        raise RuntimeError("Facebook ले Video ID दिएन: " + str(result))
+        raise RuntimeError(
+            "Facebook ले Video ID दिएन: " + str(result)
+        )
 
     video_id = result["id"]
 
@@ -138,7 +132,10 @@ def publish_video(video_file):
 
 
 def verify_video(video_id):
-    url = f"https://graph.facebook.com/{API_VERSION}/{video_id}"
+    url = (
+        f"https://graph.facebook.com/"
+        f"{API_VERSION}/{video_id}"
+    )
 
     params = {
         "fields": "id,status",
@@ -146,12 +143,20 @@ def verify_video(video_id):
     }
 
     try:
-        response = requests.get(url, params=params, timeout=60)
+        response = requests.get(
+            url,
+            params=params,
+            timeout=60
+        )
+
         print("\nFacebook Video Status:")
         print(response.json())
 
         if response.status_code != 200:
-            print("Status जाँच हुन सकेन। Video ID सुरक्षित राख्नुहोस्।")
+            print(
+                "Status जाँच हुन सकेन। "
+                "Video ID सुरक्षित राख्नुहोस्।"
+            )
 
     except Exception as exc:
         print("Verification warning:", exc)
