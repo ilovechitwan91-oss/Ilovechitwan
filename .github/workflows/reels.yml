@@ -14,13 +14,14 @@ on:
         default: morning
 
   schedule:
-    # Nepal time 7 AM
+    # Nepal time 7:00 AM
     - cron: '15 1 * * *'
-    # Nepal time 7 PM
+
+    # Nepal time 7:00 PM
     - cron: '15 13 * * *'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ilovechitwan-daily-video
@@ -62,15 +63,16 @@ jobs:
             echo "VIDEO_MODE=morning" >> "$GITHUB_ENV"
           fi
 
-      - name: Create 10-news video
+      - name: Create news video
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TTS_ENGINE: gemini
           GEMINI_VOICE: Charon
+          MAX_AGE_HOURS: '18'
         run: python make_video.py "$VIDEO_MODE"
 
       - name: Publish video to Facebook
         env:
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
-          FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
         run: python publish_reel.py "$VIDEO_MODE"
