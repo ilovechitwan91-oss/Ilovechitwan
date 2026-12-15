@@ -5,7 +5,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 W, H, FPS = 1080, 1350, 30
 HANDLE = os.getenv("PAGE_HANDLE", "@ilovechitwan")
-ENGINE = os.getenv("TTS_ENGINE", "gtts")  # gtts = Google Nepali voice (not Sagar/Hemkala); edge = fallback
+ENGINE = os.getenv("TTS_ENGINE", "gemini")  # gemini -> gtts -> edge (automatic fallback chain)
+GEMINI_VOICE = os.getenv("GEMINI_VOICE", "Cruz")
+GEMINI_MODELS = [m for m in [os.getenv("GEMINI_TTS_MODEL"), "gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts"] if m]
 VOICE = os.getenv("TTS_VOICE", "hi-IN-SwaraNeural")  # used only for edge fallback (reads Devanagari Nepali)
 RATE = os.getenv("TTS_RATE", "+0%")
 PAD = 0.45  # silence after each scene (sec)
@@ -160,9 +162,62 @@ async def edge_run(text, path):
             elif ch["type"] == "WordBoundary": words.append(ch["offset"] / 1e7)
     return words
 
+def _gem_post(model, text, voice_cfg, key):
+    import requests
+    body = {"contents": [{"parts": [{"text": text}]}],
+            "generationConfig": {"responseModalities": ["AUDIO"],
+                                 "speechConfig": {"languageCode": "ne-NP", "voiceConfig": voice_cfg}}}
+    for attempt in range(4):
+        r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                          headers={"x-goog-api-key": key, "Content-Type": "application/json"}, json=body, timeout=180)
+        if r.status_code == 429: time.sleep(20 * (attempt + 1)); continue
+        return r
+    return r
+
+def gemini_synth(text, mp3):
+    import base64, requests
+    key = os.environ["GEMINI_API_KEY"]; last = ""
+    voice_tries = [{"prebuiltVoiceConfig": {"voiceName": GEMINI_VOICE}}]
+    for model in GEMINI_MODELS:
+        for vc in voice_tries:
+            r = _gem_post(model, text, vc, key)
+            if r.status_code == 200:
+                try:
+                    part = r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]
+                    raw = Path(mp3).with_suffix(".pcm"); raw.write_bytes(base64.b64decode(part["data"]))
+                    run(["ffmpeg", "-y", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", str(raw), mp3]); return
+                except Exception as e: last = f"parse error {e}: {r.text[:200]}"
+            else:
+                last = f"{model} {r.status_code}: {r.text[:300]}"
+                if r.status_code == 400 and "voice" in r.text.lower():   # voice name not accepted -> try extended library id
+                    vid = find_library_voice(key)
+                    if vid and {"voice": vid} not in voice_tries: voice_tries.append({"voice": vid})
+        print("Gemini TTS problem:", last, flush=True)
+    raise RuntimeError(last)
+
+_LIB = {}
+def find_library_voice(key):
+    import requests
+    if "done" in _LIB: return _LIB.get("id")
+    _LIB["done"] = True
+    try:
+        r = requests.get("https://generativelanguage.googleapis.com/v1beta/voices?pageSize=200",
+                         headers={"x-goog-api-key": key}, timeout=60); r.raise_for_status()
+        voices = r.json().get("voices", []); names = []
+        for v in voices:
+            nm = v.get("displayName") or v.get("name", ""); names.append(nm)
+            if GEMINI_VOICE.lower() in nm.lower() or GEMINI_VOICE.lower() in v.get("name", "").lower():
+                _LIB["id"] = v["name"].split("/")[-1]; print("Found library voice:", nm, flush=True); return _LIB["id"]
+        print(f"Voice '{GEMINI_VOICE}' not found. Available voices:", ", ".join(names[:80]), flush=True)
+    except Exception as e: print("voice list failed:", e, flush=True)
+    return None
+
 def synth(text, mp3):
-    """Devanagari Nepali text -> mp3. Returns spoken-word start times or None."""
-    if ENGINE == "gtts":
+    """Devanagari Nepali text -> audio file. Returns spoken-word start times or None."""
+    if ENGINE == "gemini" and os.getenv("GEMINI_API_KEY"):
+        try: gemini_synth(text, mp3); return None
+        except Exception as e: print("Gemini voice failed -> trying gTTS:", e, flush=True)
+    if ENGINE in ("gemini", "gtts"):
         for attempt in range(3):
             try:
                 from gtts import gTTS
@@ -242,7 +297,8 @@ def build(script_path, out_path, no_tts=False):
     sfxdir = Path(tmp) / "sfx"; sfxdir.mkdir(); make_sfx(sfxdir)
     starts_t = [sum(durs[:i]) for i in range(N)]
     ev = [(0.05, "pop", 0.8)]
-    for i in range(1, N): ev.append((max(0, starts_t[i] - 0.05), "whoosh", 0.55))
+    if os.getenv("SFX_WHOOSH") == "1":
+        for i in range(1, N): ev.append((max(0, starts_t[i] - 0.05), "whoosh", 0.55))
     for i, sc in enumerate(script["scenes"]):
         k = sc.get("sfx") or ("click" if sc.get("visual", {}).get("type") == "keys" else "ding" if sc.get("visual", {}).get("type") == "check" else None)
         if k == "click": ev += [(starts_t[i] + 0.9, "click", 0.9), (starts_t[i] + 1.5, "click", 0.9)]
