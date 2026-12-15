@@ -56,6 +56,7 @@ def generate(topic_id):
               "- 'caption' = the same sentence in ROMAN Nepali (subtitle), words in the same order.\n"
               "- On-screen text (hook, footer, rows, lines) in Roman Nepali / English tech terms.\n"
               "- visual types allowed: lines, rows, keys, check, outro. Last scene = outro, second-last = teaser or check.\n"
+              "- Add 'image_prompt' (English, one vivid sentence describing a relevant photo/illustration, NO text in the image) on 7-9 scenes spread across the video; other scenes may omit it.\n"
               "- Facts must be accurate and original. Include 'fb_description' with hashtags.\n\nEXAMPLE:\n" + example)
     data = None
     for _ in range(3):
