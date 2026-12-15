@@ -170,7 +170,7 @@ def _gem_post(model, text, voice_cfg, key):
     for attempt in range(4):
         r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                           headers={"x-goog-api-key": key, "Content-Type": "application/json"}, json=body, timeout=180)
-        if r.status_code == 429: time.sleep(20 * (attempt + 1)); continue
+        if r.status_code in (429, 500, 503): time.sleep(15 * (attempt + 1)); continue
         return r
     return r
 
@@ -327,9 +327,11 @@ def build(script_path, out_path, no_tts=False):
             out = "[vout]" if k == N - 2 else f"[v{k + 1}]"
             fc.append(f"{prev}[{k + 1}:v]xfade=transition={tr}:duration={TD}:offset={acc:.3f}{out}"); prev = out
         fc = ";".join(fc)
-    cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", f"{N}:a", "-c:v", "libx264", "-preset", "medium", "-crf", "17",
-            "-profile:v", "high", "-pix_fmt", "yuv420p", "-maxrate", "10M", "-bufsize", "20M", "-r", str(FPS),
-            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", out_path]
+    cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", f"{N}:a", "-c:v", "libx264", "-preset", "medium", "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
+            # constant 8 Mbps so Facebook sees a true 1080p-grade source (static slides would otherwise encode at ~1 Mbps)
+            "-b:v", "8M", "-minrate", "8M", "-maxrate", "8M", "-bufsize", "16M", "-x264-params", "nal-hrd=cbr:force-cfr=1",
+            "-r", str(FPS), "-g", "60", "-bf", "2", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", "-shortest", out_path]
     run(cmd); print("DONE ->", out_path)
     return script
 
