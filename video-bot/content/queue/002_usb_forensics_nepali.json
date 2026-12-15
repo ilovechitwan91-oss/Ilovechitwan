@@ -4,85 +4,328 @@
   "hook_bottom": "jodeko thiyo?",
   "fb_description": "Laptop ma USB jodeko thiyo ki thiyena? Digital Forensics bata pata lagaun! Follow @ilovechitwan #DigitalForensics #Cybersecurity #DFIR #Nepal",
   "scenes": [
-    {"badge": "USB ACTIVITY CHECK", "title": "This PC — Storage Drives",
-     "visual": {"type": "lines", "lines": [
-       {"text": "Local Disk (C:)", "mono": false},
-       {"text": "USB Drive (E:)  Connected!", "mono": false, "color": "green", "box": true}]},
-     "footer": {"text": "USB nikaliyo... aba ko le pata lagaucha?", "color": "red"},
-     "narration": "के तपाईंले थाहा पाउन सक्नुहुन्छ, कसैले ल्यापटपमा युएसबी वा पेन ड्राइभ जोडेको थियो कि थिएन? अहिले निकालिसकेको भए पनि?",
-     "caption": "Ke tapaile thaha pauna saknuhunchha, kasaile laptop ma USB wa pen drive jodeko thiyo ki thiyena? Ahile nikalisakeko bhae pani?"},
-    {"badge": "INVESTIGATION MODE", "badge_color": "red", "title": "DIGITAL FORENSICS",
-     "visual": {"type": "lines", "lines": [{"text": "> scanning windows artifacts...", "color": "green"}]},
-     "footer": {"text": "Windows le har USB ko record rakhchha", "color": "blue"},
-     "narration": "डिजिटल फरेन्सिकमा यसको जवाफ छ, विन्डोजले आफैँ दिन्छ!",
-     "caption": "Digital Forensics ma yasko jawaf chha, Windows le aafai dinchha!"},
-    {"badge": "STEP 01", "title": "Open Windows Registry",
-     "visual": {"type": "keys", "keys": ["WIN", "R"], "note": "Run kholna Windows + R thichnuhos"},
-     "narration": "स्टेप एक: विन प्लस आर थिच्नुहोस्, रेजेडिट लेखेर इन्टर थिच्नुहोस्।",
-     "caption": "Step 1: Win + R thichnuhos, regedit lekhera Enter thichnuhos."},
-    {"badge": "STEP 01", "title": "Open Windows Registry",
-     "visual": {"type": "lines", "lines": [
-       {"text": "Computer", "tree": true},
-       {"text": "HKEY_LOCAL_MACHINE", "tree": true, "indent": 1},
-       {"text": "SYSTEM", "tree": true, "indent": 2},
-       {"text": "CurrentControlSet", "tree": true, "indent": 3},
-       {"text": "Enum", "tree": true, "indent": 4},
-       {"text": "USBSTOR", "tree": true, "indent": 5, "color": "green", "box": true}]},
-     "narration": "अब एचकेईवाई लोकल मेसिन, सिस्टम, करेन्ट कन्ट्रोल सेट, इनम हुँदै युएसबीस्टोर मा जानुहोस्।",
-     "caption": "Aba HKEY_LOCAL_MACHINE, SYSTEM, CurrentControlSet, Enum hudai USBSTOR ma januhos."},
-    {"badge": "STEP 01", "title": "Open Windows Registry",
-     "visual": {"type": "rows", "rows": [
-       {"label": "Manufacturer", "value": "SanDisk", "color": "green", "highlight": "green"},
-       {"label": "Model", "value": "Cruzer Blade", "color": "blue", "highlight": "blue"}]},
-     "narration": "यहाँ हरेक युएसबीको निर्माता र मोडेल रेकर्ड हुन्छ!",
-     "caption": "Yaha harek USB ko manufacturer ra model record hunchha!"},
-    {"badge": "STEP 02", "badge_color": "green", "title": "USB Device Details",
-     "visual": {"type": "rows", "rows": [
-       {"label": "Device", "value": "SanDisk Cruzer Blade USB"},
-       {"label": "Manufacturer", "value": "SanDisk", "color": "green"},
-       {"label": "Model", "value": "Cruzer Blade", "color": "blue"},
-       {"label": "Serial No.", "value": "4C530001231109115260", "color": "yellow", "highlight": "yellow"}]},
-     "footer": {"text": "Thyakkai tei drive pahichan bhayo", "color": "green"},
-     "narration": "स्टेप दुई: कुनै पनि युएसबी फोल्डर खोल्नुहोस्। यहाँ डिभाइसको नाम, मोडेल र युनिक सिरियल नम्बर भेटिन्छ, जसले ठ्याक्कै त्यही ड्राइभ पहिचान गर्छ!",
-     "caption": "Step 2: Kunai pani USB folder kholnuhos. Yaha device ko naam, model ra unique serial number bhetinchha, jasle thyakkai tehi drive pahichan garchha!"},
-    {"badge": "STEP 03", "badge_color": "purple", "title": "Connection History & Logs",
-     "visual": {"type": "lines", "lines": [
-       {"text": "USB_STICKAPEX_5487  (SanDisk)", "color": "white", "box": true},
-       {"text": "-> 4C530001231109115260", "color": "yellow"}]},
-     "footer": {"text": "Same Serial = Same USB Device  (MATCH)", "color": "green"},
-     "narration": "स्टेप तीन: अब इनमभित्र युएसबी फोल्डर जाँच गर्नुहोस्, जहाँ उही सिरियल नम्बर मिल्छ।",
-     "caption": "Step 3: Aba Enum bhitra USB folder janch garnuhos, jaha uhi serial number milchha."},
-    {"badge": "ADVANCED", "badge_color": "purple", "title": "Connection History & Logs",
-     "visual": {"type": "lines", "lines": [
-       {"text": "SetupAPI Log", "color": "yellow", "mono": false},
-       {"text": ">>> Device Install (USBSTOR\\Disk&Ven_SanDisk)", "color": "green"},
-       {"text": "Windows Event Logs", "color": "blue", "mono": false},
-       {"text": "Event ID 1006: Device configured", "color": "white"}]},
-     "narration": "गहिरो अनुसन्धानमा सेटअप एपीआई र विन्डोज इभेन्ट लगहरू पनि जाँच गरिन्छ!",
-     "caption": "Gahiro anusandhan ma SetupAPI ra Windows Event Logs pani janch garincha!"},
-    {"badge": "STEP 04", "badge_color": "yellow", "title": "Last Connection Time",
-     "visual": {"type": "lines", "lines": [{"text": "LastWrite Time: 2026-12-12  14:41:55", "color": "yellow", "box": true}]},
-     "footer": {"text": "LastWrite = exact connection time hoina", "color": "red"},
-     "narration": "स्टेप चार: एउटा महत्त्वपूर्ण कुरा! रजिस्ट्रीको लास्ट राइट समय ठ्याक्कै जोडिएको समय होइन।",
-     "caption": "Step 4: Euta mahatwapurna kura! Registry ko LastWrite samaya thyakkai jodieko samaya hoina."},
-    {"badge": "STEP 04", "badge_color": "yellow", "title": "Last Connection Time",
-     "visual": {"type": "rows", "rows": [
-       {"label": "14:32:47", "value": "setupapi.dev.log", "color": "yellow"},
-       {"label": "14:32:48", "value": "Event ID 1006", "color": "blue"},
-       {"label": "14:32:50", "value": "Device Properties 0005", "color": "purple"},
-       {"label": "14:41:55", "value": "Registry LastWrite", "color": "gray"}]},
-     "footer": {"text": "Connected = 14:32  •  3 artifact bata verified", "color": "green"},
-     "narration": "सही समयका लागि सेटअप एपीआई, इभेन्ट आईडी एक हजार छ र डिभाइस प्रोपर्टिजलाई मिलाएर हेर्नु जरुरी छ!",
-     "caption": "Sahi samaya ko lagi SetupAPI, Event ID 1006 ra Device Properties lai milaera herna jaruri chha!"},
-    {"visual": {"type": "check", "headline": "Badhai chha!", "pills": ["Digital Forensics", "Skill Unlocked!"]},
-     "narration": "बधाई छ! आज तपाईंले डिजिटल फरेन्सिकको वास्तविक अवधारणा सिक्नुभयो।",
-     "caption": "Badhai chha! Aaja tapaile Digital Forensics ko wastawik awadharana siknubhayo."},
-    {"badge": "NEXT VIDEO TEASER", "badge_color": "yellow", "title": "USB ma kun-kun file copy bhae?",
-     "visual": {"type": "lines", "lines": [{"text": "DFIR", "color": "yellow", "mono": false, "box": true}]},
-     "narration": "युएसबीमा कुन कुन फाइल कपी भए? थाहा पाउन कमेन्टमा डी एफ आई आर लेख्नुहोस्!",
-     "caption": "USB ma kun kun file copy bhae? Thaha pauna comment ma DFIR lekhnuhos!"},
-    {"visual": {"type": "outro", "name": "I Love Chitwan", "tags": ["Cybersecurity", "Digital Forensics", "Tech & AI"]},
-     "narration": "यस्तै साइबर सुरक्षा र टेक ट्रिक्सका लागि आई लभ चितवन पेज फलो गर्नुहोस्!",
-     "caption": "Yastai cyber suraksha ra tech tricks ka lagi I Love Chitwan page follow garnuhos!"}
+    {
+      "badge": "USB ACTIVITY CHECK",
+      "title": "This PC — Storage Drives",
+      "visual": {
+        "type": "lines",
+        "lines": [
+          {
+            "text": "Local Disk (C:)",
+            "mono": false
+          },
+          {
+            "text": "USB Drive (E:)  Connected!",
+            "mono": false,
+            "color": "green",
+            "box": true
+          }
+        ]
+      },
+      "footer": {
+        "text": "USB nikaliyo... aba ko le pata lagaucha?",
+        "color": "red"
+      },
+      "narration": "के तपाईंले थाहा पाउन सक्नुहुन्छ, कसैले ल्यापटपमा युएसबी वा पेन ड्राइभ जोडेको थियो कि थिएन? अहिले निकालिसकेको भए पनि?",
+      "caption": "Ke tapaile thaha pauna saknuhunchha, kasaile laptop ma USB wa pen drive jodeko thiyo ki thiyena? Ahile nikalisakeko bhae pani?",
+      "image_prompt": "a laptop on a dark desk with a USB flash drive plugged in, close-up"
+    },
+    {
+      "badge": "INVESTIGATION MODE",
+      "badge_color": "red",
+      "title": "DIGITAL FORENSICS",
+      "visual": {
+        "type": "lines",
+        "lines": [
+          {
+            "text": "> scanning windows artifacts...",
+            "color": "green"
+          }
+        ]
+      },
+      "footer": {
+        "text": "Windows le har USB ko record rakhchha",
+        "color": "blue"
+      },
+      "narration": "डिजिटल फरेन्सिकमा यसको जवाफ छ, विन्डोजले आफैँ दिन्छ!",
+      "caption": "Digital Forensics ma yasko jawaf chha, Windows le aafai dinchha!",
+      "image_prompt": "a digital forensics investigator analysing glowing data on multiple monitors"
+    },
+    {
+      "badge": "STEP 01",
+      "title": "Open Windows Registry",
+      "visual": {
+        "type": "keys",
+        "keys": [
+          "WIN",
+          "R"
+        ],
+        "note": "Run kholna Windows + R thichnuhos"
+      },
+      "narration": "स्टेप एक: विन प्लस आर थिच्नुहोस्, रेजेडिट लेखेर इन्टर थिच्नुहोस्।",
+      "caption": "Step 1: Win + R thichnuhos, regedit lekhera Enter thichnuhos."
+    },
+    {
+      "badge": "STEP 01",
+      "title": "Open Windows Registry",
+      "visual": {
+        "type": "lines",
+        "lines": [
+          {
+            "text": "Computer",
+            "tree": true
+          },
+          {
+            "text": "HKEY_LOCAL_MACHINE",
+            "tree": true,
+            "indent": 1
+          },
+          {
+            "text": "SYSTEM",
+            "tree": true,
+            "indent": 2
+          },
+          {
+            "text": "CurrentControlSet",
+            "tree": true,
+            "indent": 3
+          },
+          {
+            "text": "Enum",
+            "tree": true,
+            "indent": 4
+          },
+          {
+            "text": "USBSTOR",
+            "tree": true,
+            "indent": 5,
+            "color": "green",
+            "box": true
+          }
+        ]
+      },
+      "narration": "अब एचकेईवाई लोकल मेसिन, सिस्टम, करेन्ट कन्ट्रोल सेट, इनम हुँदै युएसबीस्टोर मा जानुहोस्।",
+      "caption": "Aba HKEY_LOCAL_MACHINE, SYSTEM, CurrentControlSet, Enum hudai USBSTOR ma januhos.",
+      "image_prompt": "abstract glowing tree of database nodes representing a computer registry"
+    },
+    {
+      "badge": "STEP 01",
+      "title": "Open Windows Registry",
+      "visual": {
+        "type": "rows",
+        "rows": [
+          {
+            "label": "Manufacturer",
+            "value": "SanDisk",
+            "color": "green",
+            "highlight": "green"
+          },
+          {
+            "label": "Model",
+            "value": "Cruzer Blade",
+            "color": "blue",
+            "highlight": "blue"
+          }
+        ]
+      },
+      "narration": "यहाँ हरेक युएसबीको निर्माता र मोडेल रेकर्ड हुन्छ!",
+      "caption": "Yaha harek USB ko manufacturer ra model record hunchha!"
+    },
+    {
+      "badge": "STEP 02",
+      "badge_color": "green",
+      "title": "USB Device Details",
+      "visual": {
+        "type": "rows",
+        "rows": [
+          {
+            "label": "Device",
+            "value": "SanDisk Cruzer Blade USB"
+          },
+          {
+            "label": "Manufacturer",
+            "value": "SanDisk",
+            "color": "green"
+          },
+          {
+            "label": "Model",
+            "value": "Cruzer Blade",
+            "color": "blue"
+          },
+          {
+            "label": "Serial No.",
+            "value": "4C530001231109115260",
+            "color": "yellow",
+            "highlight": "yellow"
+          }
+        ]
+      },
+      "footer": {
+        "text": "Thyakkai tei drive pahichan bhayo",
+        "color": "green"
+      },
+      "narration": "स्टेप दुई: कुनै पनि युएसबी फोल्डर खोल्नुहोस्। यहाँ डिभाइसको नाम, मोडेल र युनिक सिरियल नम्बर भेटिन्छ, जसले ठ्याक्कै त्यही ड्राइभ पहिचान गर्छ!",
+      "caption": "Step 2: Kunai pani USB folder kholnuhos. Yaha device ko naam, model ra unique serial number bhetinchha, jasle thyakkai tehi drive pahichan garchha!",
+      "image_prompt": "close-up of a USB flash drive with glowing circuit lines"
+    },
+    {
+      "badge": "STEP 03",
+      "badge_color": "purple",
+      "title": "Connection History & Logs",
+      "visual": {
+        "type": "lines",
+        "lines": [
+          {
+            "text": "USB_STICKAPEX_5487  (SanDisk)",
+            "color": "white",
+            "box": true
+          },
+          {
+            "text": "-> 4C530001231109115260",
+            "color": "yellow"
+          }
+        ]
+      },
+      "footer": {
+        "text": "Same Serial = Same USB Device  (MATCH)",
+        "color": "green"
+      },
+      "narration": "स्टेप तीन: अब इनमभित्र युएसबी फोल्डर जाँच गर्नुहोस्, जहाँ उही सिरियल नम्बर मिल्छ।",
+      "caption": "Step 3: Aba Enum bhitra USB folder janch garnuhos, jaha uhi serial number milchha."
+    },
+    {
+      "badge": "ADVANCED",
+      "badge_color": "purple",
+      "title": "Connection History & Logs",
+      "visual": {
+        "type": "lines",
+        "lines": [
+          {
+            "text": "SetupAPI Log",
+            "color": "yellow",
+            "mono": false
+          },
+          {
+            "text": ">>> Device Install (USBSTOR\\Disk&Ven_SanDisk)",
+            "color": "green"
+          },
+          {
+            "text": "Windows Event Logs",
+            "color": "blue",
+            "mono": false
+          },
+          {
+            "text": "Event ID 1006: Device configured",
+            "color": "white"
+          }
+        ]
+      },
+      "narration": "गहिरो अनुसन्धानमा सेटअप एपीआई र विन्डोज इभेन्ट लगहरू पनि जाँच गरिन्छ!",
+      "caption": "Gahiro anusandhan ma SetupAPI ra Windows Event Logs pani janch garincha!",
+      "image_prompt": "rows of server log files on monitors in a dark control room"
+    },
+    {
+      "badge": "STEP 04",
+      "badge_color": "yellow",
+      "title": "Last Connection Time",
+      "visual": {
+        "type": "lines",
+        "lines": [
+          {
+            "text": "LastWrite Time: 2026-12-12  14:41:55",
+            "color": "yellow",
+            "box": true
+          }
+        ]
+      },
+      "footer": {
+        "text": "LastWrite = exact connection time hoina",
+        "color": "red"
+      },
+      "narration": "स्टेप चार: एउटा महत्त्वपूर्ण कुरा! रजिस्ट्रीको लास्ट राइट समय ठ्याक्कै जोडिएको समय होइन।",
+      "caption": "Step 4: Euta mahatwapurna kura! Registry ko LastWrite samaya thyakkai jodieko samaya hoina.",
+      "image_prompt": "a clock and warning sign over a glowing digital timeline"
+    },
+    {
+      "badge": "STEP 04",
+      "badge_color": "yellow",
+      "title": "Last Connection Time",
+      "visual": {
+        "type": "rows",
+        "rows": [
+          {
+            "label": "14:32:47",
+            "value": "setupapi.dev.log",
+            "color": "yellow"
+          },
+          {
+            "label": "14:32:48",
+            "value": "Event ID 1006",
+            "color": "blue"
+          },
+          {
+            "label": "14:32:50",
+            "value": "Device Properties 0005",
+            "color": "purple"
+          },
+          {
+            "label": "14:41:55",
+            "value": "Registry LastWrite",
+            "color": "gray"
+          }
+        ]
+      },
+      "footer": {
+        "text": "Connected = 14:32  •  3 artifact bata verified",
+        "color": "green"
+      },
+      "narration": "सही समयका लागि सेटअप एपीआई, इभेन्ट आईडी एक हजार छ र डिभाइस प्रोपर्टिजलाई मिलाएर हेर्नु जरुरी छ!",
+      "caption": "Sahi samaya ko lagi SetupAPI, Event ID 1006 ra Device Properties lai milaera herna jaruri chha!",
+      "image_prompt": "streams of data merging into a single glowing point"
+    },
+    {
+      "visual": {
+        "type": "check",
+        "headline": "Badhai chha!",
+        "pills": [
+          "Digital Forensics",
+          "Skill Unlocked!"
+        ]
+      },
+      "narration": "बधाई छ! आज तपाईंले डिजिटल फरेन्सिकको वास्तविक अवधारणा सिक्नुभयो।",
+      "caption": "Badhai chha! Aaja tapaile Digital Forensics ko wastawik awadharana siknubhayo."
+    },
+    {
+      "badge": "NEXT VIDEO TEASER",
+      "badge_color": "yellow",
+      "title": "USB ma kun-kun file copy bhae?",
+      "visual": {
+        "type": "lines",
+        "lines": [
+          {
+            "text": "DFIR",
+            "color": "yellow",
+            "mono": false,
+            "box": true
+          }
+        ]
+      },
+      "narration": "युएसबीमा कुन कुन फाइल कपी भए? थाहा पाउन कमेन्टमा डी एफ आई आर लेख्नुहोस्!",
+      "caption": "USB ma kun kun file copy bhae? Thaha pauna comment ma DFIR lekhnuhos!",
+      "image_prompt": "floating files and documents flowing into a USB drive"
+    },
+    {
+      "visual": {
+        "type": "outro",
+        "name": "I Love Chitwan",
+        "tags": [
+          "Cybersecurity",
+          "Digital Forensics",
+          "Tech & AI"
+        ]
+      },
+      "narration": "यस्तै साइबर सुरक्षा र टेक ट्रिक्सका लागि आई लभ चितवन पेज फलो गर्नुहोस्!",
+      "caption": "Yastai cyber suraksha ra tech tricks ka lagi I Love Chitwan page follow garnuhos!"
+    }
   ]
 }
