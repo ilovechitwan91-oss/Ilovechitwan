@@ -5,7 +5,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 W, H, FPS = 1080, 1350, 30
 HANDLE = os.getenv("PAGE_HANDLE", "@ilovechitwan")
-VOICE = os.getenv("TTS_VOICE", "hi-IN-MadhurNeural")  # NOT Sagar/Hemkala. Alt: hi-IN-SwaraNeural, en-US-AndrewNeural
+ENGINE = os.getenv("TTS_ENGINE", "gtts")  # gtts = Google Nepali voice (not Sagar/Hemkala); edge = fallback
+VOICE = os.getenv("TTS_VOICE", "hi-IN-SwaraNeural")  # used only for edge fallback (reads Devanagari Nepali)
 RATE = os.getenv("TTS_RATE", "+0%")
 PAD = 0.45  # silence after each scene (sec)
 
@@ -138,16 +139,17 @@ def caption_frame(base, chunk, active):
     return im
 
 # ---------- audio ----------
+import time
 def run(cmd): subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 def dur(p): return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p]).strip())
 
-def estimate(text, total):
-    ws = text.split(); n = sum(len(w) + 1 for w in ws); t = 0; out = []
-    for w in ws:
-        d_ = total * (len(w) + 1) / n; out.append((w, t, d_)); t += d_
+def estimate(words, total):
+    n = sum(len(w) + 1 for w in words); t = 0; out = []
+    for w in words:
+        d_ = total * (len(w) + 1) / n; out.append(t); t += d_
     return out
 
-async def tts(text, path):
+async def edge_run(text, path):
     import edge_tts
     words = []
     try: com = edge_tts.Communicate(text, VOICE, rate=RATE, boundary="WordBoundary")
@@ -155,57 +157,123 @@ async def tts(text, path):
     with open(path, "wb") as f:
         async for ch in com.stream():
             if ch["type"] == "audio": f.write(ch["data"])
-            elif ch["type"] == "WordBoundary": words.append((ch["text"], ch["offset"] / 1e7, ch["duration"] / 1e7))
-    total = dur(path)
-    if len(words) < 2: words = estimate(text, total)
-    return words, total
+            elif ch["type"] == "WordBoundary": words.append(ch["offset"] / 1e7)
+    return words
 
-def scene_audio(text, out_wav, tmp, no_tts):
+def synth(text, mp3):
+    """Devanagari Nepali text -> mp3. Returns spoken-word start times or None."""
+    if ENGINE == "gtts":
+        for attempt in range(3):
+            try:
+                from gtts import gTTS
+                gTTS(text=text, lang="ne").save(mp3); return None
+            except Exception as e:
+                print("gTTS try", attempt + 1, "failed:", e, flush=True); time.sleep(3)
+        print("gTTS failed -> using edge fallback", flush=True)
+    return asyncio.run(edge_run(text, mp3))
+
+def scene_audio(sc, out_wav, tmp, no_tts):
+    cap = (sc.get("caption") or sc["narration"]).split()
     if no_tts:
-        total = max(2.0, len(text.split()) * 0.38); words = estimate(text, total)
+        total = max(2.0, len(cap) * 0.38); starts = estimate(cap, total)
         run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", str(total + PAD), out_wav])
-        return words, total + PAD
+        return cap, starts, total + PAD
     mp3 = str(Path(tmp) / (Path(out_wav).stem + ".mp3"))
-    words, total = asyncio.run(tts(text, mp3))
+    sp = synth(sc["narration"], mp3); total = dur(mp3)
+    m = len(cap)
+    if sp and len(sp) >= 2 and len(sp) >= m:   # map roman caption words onto spoken word timings
+        starts = [sp[min(len(sp) - 1, int(i * len(sp) / m))] for i in range(m)]
+    else:
+        starts = estimate(cap, total)
     run(["ffmpeg", "-y", "-i", mp3, "-af", f"apad=pad_dur={PAD}", "-ar", "48000", "-ac", "2", out_wav])
-    return words, total + PAD
+    return cap, starts, total + PAD
+
+# ---------- sound effects (generated, no files needed) ----------
+def make_sfx(dirp):
+    import numpy as np, wave
+    SR = 48000; rng = np.random.default_rng(7)
+    def save(name, x):
+        x = np.clip(x, -1, 1); st = np.repeat(x[:, None], 2, 1)
+        with wave.open(str(Path(dirp) / f"{name}.wav"), "wb") as w:
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes((st * 32767).astype("<i2").tobytes())
+    T = lambda d: np.linspace(0, d, int(SR * d), endpoint=False)
+    d = 0.5; t = T(d); x = rng.normal(size=t.size); y = np.zeros_like(x); prev = 0.0
+    al = np.linspace(0.015, 0.45, t.size)
+    for i in range(t.size): prev += al[i] * (x[i] - prev); y[i] = prev
+    env = np.sin(np.pi * t / d) ** 1.5; w_ = y * env; save("whoosh", 0.9 * w_ / np.abs(w_).max())
+    t = T(1.2); ding = (np.sin(2 * np.pi * 1318 * t) + 0.6 * np.sin(2 * np.pi * 1975 * t) + 0.3 * np.sin(2 * np.pi * 2637 * t)) * np.exp(-3.5 * t)
+    save("ding", 0.5 * ding / np.abs(ding).max())
+    t = T(0.05); c = (rng.normal(size=t.size) * 0.7 + np.sin(2 * np.pi * 2400 * t)) * np.exp(-90 * t); save("click", 0.6 * c / np.abs(c).max())
+    t = T(0.18); f = 700 - 450 * t / 0.18; pop = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-18 * t); save("pop", 0.6 * pop)
+
+TRANS = ["fade", "slideleft", "circleopen", "wipeleft", "zoomin", "slideup", "dissolve", "radial", "smoothleft", "circleclose"]
+TD = 0.35  # transition length (< PAD so narration is never cut)
 
 def build(script_path, out_path, no_tts=False):
     script = json.loads(Path(script_path).read_text(encoding="utf-8"))
-    tmp = tempfile.mkdtemp(prefix="vid_"); segs, wavs = [], []
-    n = 0
+    tmp = tempfile.mkdtemp(prefix="vid_"); wavs, clips, durs = [], [], []
+    n = 0; N = len(script["scenes"])
     for si, sc in enumerate(script["scenes"]):
         base = base_frame(script, sc)
         wav = str(Path(tmp) / f"a{si:02d}.wav"); wavs.append(wav)
-        words, total = scene_audio(sc["narration"], wav, tmp, no_tts)
-        texts = [w[0] for w in words]; starts = [w[1] for w in words]
-        chunks = [list(range(i, min(i + 5, len(words)))) for i in range(0, len(words), 5)]
+        cw, starts, total = scene_audio(sc, wav, tmp, no_tts); durs.append(total)
+        segs = []
+        chunks = [list(range(i, min(i + 5, len(cw)))) for i in range(0, len(cw), 5)]
         for ci, idxs in enumerate(chunks):
-            chunk = [texts[i] for i in idxs]
+            chunk = [cw[i] for i in idxs]
             for k, wi in enumerate(idxs):
                 t0 = 0 if (ci == 0 and k == 0) else starts[wi]
-                t1 = starts[wi + 1] if wi + 1 < len(words) else total
-                p = Path(tmp) / f"f{n:04d}.png"; caption_frame(base, chunk, k).save(p); n += 1
-                segs.append((str(p), max(0.04, t1 - t0)))
-        print(f"scene {si + 1}/{len(script['scenes'])}: {total:.1f}s", flush=True)
-    lst = Path(tmp) / "frames.txt"
-    with open(lst, "w") as f:
-        for p, d_ in segs: f.write(f"file '{p}'\nduration {d_:.3f}\n")
-        f.write(f"file '{segs[-1][0]}'\n")
+                t1 = starts[wi + 1] if wi + 1 < len(cw) else total
+                pth = Path(tmp) / f"f{n:04d}.png"; caption_frame(base, chunk, k).save(pth); n += 1
+                segs.append((str(pth), max(0.04, t1 - t0)))
+        if si < N - 1: segs[-1] = (segs[-1][0], segs[-1][1] + TD)   # hold last frame during transition
+        lst = Path(tmp) / f"c{si:02d}.txt"
+        with open(lst, "w") as f:
+            for pth, d_ in segs: f.write(f"file '{pth}'\nduration {d_:.3f}\n")
+            f.write(f"file '{segs[-1][0]}'\n")
+        clip = str(Path(tmp) / f"clip{si:02d}.mp4"); clips.append(clip)
+        run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-vf", f"fps={FPS},format=yuv420p",
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", clip])
+        print(f"scene {si + 1}/{N}: {total:.1f}s", flush=True)
+    # narration track
     alst = Path(tmp) / "audio.txt"; alst.write_text("".join(f"file '{w}'\n" for w in wavs))
-    audio = str(Path(tmp) / "audio.wav")
-    run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(alst), "-c", "copy", audio])
+    narr = str(Path(tmp) / "narr.wav"); run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(alst), "-c", "copy", narr])
+    # sound effects
+    sfxdir = Path(tmp) / "sfx"; sfxdir.mkdir(); make_sfx(sfxdir)
+    starts_t = [sum(durs[:i]) for i in range(N)]
+    ev = [(0.05, "pop", 0.8)]
+    for i in range(1, N): ev.append((max(0, starts_t[i] - 0.05), "whoosh", 0.55))
+    for i, sc in enumerate(script["scenes"]):
+        k = sc.get("sfx") or ("click" if sc.get("visual", {}).get("type") == "keys" else "ding" if sc.get("visual", {}).get("type") == "check" else None)
+        if k == "click": ev += [(starts_t[i] + 0.9, "click", 0.9), (starts_t[i] + 1.5, "click", 0.9)]
+        elif k: ev.append((starts_t[i] + 0.3, k, 0.8))
+    cmd = ["ffmpeg", "-y", "-i", narr]; fl = []; labels = ["[0:a]"]
+    for j, (t, name, vol) in enumerate(ev):
+        cmd += ["-i", str(sfxdir / f"{name}.wav")]; ms = int(t * 1000)
+        fl.append(f"[{j + 1}:a]adelay={ms}|{ms},volume={vol}[s{j}]"); labels.append(f"[s{j}]")
+    nin = len(ev) + 1
     bgm = ROOT / "assets" / "bgm.mp3"
+    if bgm.exists():
+        cmd += ["-stream_loop", "-1", "-i", str(bgm)]; fl.append(f"[{nin}:a]volume=0.07[bg]"); labels.append("[bg]"); nin += 1
+    fl.append("".join(labels) + f"amix=inputs={nin}:duration=first:normalize=0,alimiter=limit=0.95[a]")
+    mixed = str(Path(tmp) / "mixed.wav")
+    run(cmd + ["-filter_complex", ";".join(fl), "-map", "[a]", mixed])
+    # video with transitions
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
-    cmd = ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", audio]
-    if bgm.exists():  # optional background music, very low volume
-        cmd += ["-stream_loop", "-1", "-i", str(bgm), "-filter_complex",
-                "[2:a]volume=0.07[b];[1:a][b]amix=inputs=2:duration=first[a]", "-map", "0:v", "-map", "[a]"]
+    cmd = ["ffmpeg", "-y"]
+    for c in clips: cmd += ["-i", c]
+    cmd += ["-i", mixed]
+    if N == 1: fc = "[0:v]null[vout]"
     else:
-        cmd += ["-map", "0:v", "-map", "1:a"]
-    cmd += ["-vf", f"fps={FPS},scale={W}:{H},format=yuv420p", "-c:v", "libx264", "-preset", "medium", "-crf", "17",
-            "-profile:v", "high", "-maxrate", "10M", "-bufsize", "20M", "-c:a", "aac", "-b:a", "192k",
-            "-movflags", "+faststart", "-shortest", out_path]
+        fc = []; prev = "[0:v]"; acc = 0.0
+        for k in range(N - 1):
+            acc += durs[k]; tr = script["scenes"][k + 1].get("transition") or TRANS[k % len(TRANS)]
+            out = "[vout]" if k == N - 2 else f"[v{k + 1}]"
+            fc.append(f"{prev}[{k + 1}:v]xfade=transition={tr}:duration={TD}:offset={acc:.3f}{out}"); prev = out
+        fc = ";".join(fc)
+    cmd += ["-filter_complex", fc, "-map", "[vout]", "-map", f"{N}:a", "-c:v", "libx264", "-preset", "medium", "-crf", "17",
+            "-profile:v", "high", "-pix_fmt", "yuv420p", "-maxrate", "10M", "-bufsize", "20M", "-r", str(FPS),
+            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", out_path]
     run(cmd); print("DONE ->", out_path)
     return script
 
