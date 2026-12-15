@@ -16,12 +16,13 @@ def _call(prompt):
         r.raise_for_status()
         return r.json()["content"][0]["text"]
     key = os.environ["GEMINI_API_KEY"]; last = ""
-    for model in [m for m in [os.getenv("GEMINI_TEXT_MODEL"), "gemini-3.8-flash", "gemini-2.5-flash"] if m]:
-        for attempt in range(3):
+    for model in [m for m in [os.getenv("GEMINI_TEXT_MODEL"), "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash"] if m]:
+        for attempt in range(4):
             r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                               headers={"x-goog-api-key": key, "Content-Type": "application/json"}, timeout=180,
                               json={"contents": [{"parts": [{"text": prompt}]}]})
-            if r.status_code == 429: time.sleep(20 * (attempt + 1)); continue
+            if r.status_code in (429, 500, 503):   # busy -> wait and retry
+                last = f"{model} {r.status_code} busy"; time.sleep(15 * (attempt + 1)); continue
             if r.status_code == 200:
                 try: return "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"])
                 except Exception as e: last = f"{model} parse: {e}"
@@ -63,7 +64,7 @@ def generate(topic_id):
             if _valid(data): break
         except Exception as e: print("script try failed:", e, flush=True); time.sleep(3)
         data = None
-    if not data: raise SystemExit("Claude could not produce a valid script")
+    if not data: raise SystemExit("Script generation failed (see log above)")
     tid = f"{topic_id}_{datetime.datetime.utcnow():%H%M}"; data["id"] = tid
     path = ROOT / f"content/queue/{tid}.json"
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
