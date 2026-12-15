@@ -1,0 +1,332 @@
+{
+  "id": "auto_20261215_0556",
+  "hook_top": "Kasaile PC ma",
+  "hook_bottom": "Failed Login garyo?",
+  "fb_description": "Tapaiko Windows PC ma kasaile wrong password halera login garna khojyo? Windows Event Logs bata kasari check garne? Follow @ilovechitwan #Cybersecurity #Windows #Forensics #Nepal #TechTips",
+  "scenes": [
+    {
+      "badge": "SECURITY ALERT",
+      "badge_color": "red",
+      "title": "Suspicious Login Attempt",
+      "visual": {
+        "type": "lines",
+        "lines": [
+          {
+            "text": "Windows Sign-in Screen",
+            "mono": false
+          },
+          {
+            "text": "The password is incorrect. Try again.",
+            "color": "red",
+            "box": true
+          }
+        ]
+      },
+      "footer": {
+        "text": "Tapaiko PC kasle kholna khojdai thiyo?",
+        "color": "yellow"
+      },
+      "narration": "के तपाईं नभएको बेला कसैले तपाईंको कम्प्युटरमा गलत पासवर्ड हानेर खोल्ने प्रयास गर्‍यो?",
+      "caption": "Ke tapai nabhako bela kasaile tapaiko computer ma galat password hanera kholne prayas garyo?"
+    },
+    {
+      "badge": "WINDOWS AUDIT",
+      "title": "Windows Security Log",
+      "visual": {
+        "type": "lines",
+        "lines": [
+          {
+            "text": "> tracking login attempts...",
+            "color": "green"
+          },
+          {
+            "text": "Audit Failure logged automatically",
+            "color": "yellow"
+          }
+        ]
+      },
+      "footer": {
+        "text": "Windows le harek attempt record garchha",
+        "color": "blue"
+      },
+      "narration": "विन्डोजले हरेक असफल लगइन प्रयासको समय र विस्तृत विवरण गोप्य रूपमा रेकर्ड गरेर राख्छ।",
+      "caption": "Windows le harek asaphal login prayas ko samaya ra bistrit bibaran gopya rupma record garera rakhchha."
+    },
+    {
+      "badge": "STEP 01",
+      "title": "Open Event Viewer",
+      "visual": {
+        "type": "keys",
+        "keys": [
+          "WIN",
+          "R"
+        ],
+        "note": "Run box kholera eventvwr.msc lekhnuhos"
+      },
+      "narration": "स्टेप एक: विन प्लस आर थिच्नुहोस्, इभेन्ट भि डब्लु आर डट एम एस सी टाइप गरेर इन्टर थिच्नुहोस्।",
+      "caption": "Step 1: Win + R thichnuhos, eventvwr.msc type garera Enter thichnuhos."
+    },
+    {
+      "badge": "STEP 02",
+      "title": "Navigate to Security Logs",
+      "visual": {
+        "type": "lines",
+        "lines": [
+          {
+            "text": "Event Viewer (Local)",
+            "tree": true
+          },
+          {
+            "text": "Windows Logs",
+            "tree": true,
+            "indent": 1
+          },
+          {
+            "text": "Application",
+            "tree": true,
+            "indent": 2
+          },
+          {
+            "text": "Security",
+            "tree": true,
+            "indent": 2,
+            "color": "green",
+            "box": true
+          },
+          {
+            "text": "System",
+            "tree": true,
+            "indent": 2
+          }
+        ]
+      },
+      "narration": "स्टेप दुई: बायाँपट्टि रहेको विन्डोज लग्सभित्र गएर सेक्युरिटीमा क्लिक गर्नुहोस्।",
+      "caption": "Step 2: Bayapatti raheko Windows Logs bhitra gaera Security ma click garnuhos."
+    },
+    {
+      "badge": "STEP 03",
+      "title": "Filter Failed Logins",
+      "visual": {
+        "type": "lines",
+        "lines": [
+          {
+            "text": "Actions Panel",
+            "color": "gray"
+          },
+          {
+            "text": "Filter Current Log...",
+            "color": "yellow",
+            "box": true
+          }
+        ]
+      },
+      "footer": {
+        "text": "Hajaron log madhye failed login matra filter garne",
+        "color": "white"
+      },
+      "narration": "स्टेप तीन: अब दायाँपट्टि रहेको फिल्टर करेन्ट लग विकल्पमा जानुहोस्।",
+      "caption": "Step 3: Aba dayapatti raheko Filter Current Log bikalpa ma januhos."
+    },
+    {
+      "badge": "EVENT ID 4625",
+      "badge_color": "yellow",
+      "title": "Filter by Event ID",
+      "visual": {
+        "type": "rows",
+        "rows": [
+          {
+            "label": "Logged",
+            "value": "Any time",
+            "color": "gray"
+          },
+          {
+            "label": "Event level",
+            "value": "All",
+            "color": "gray"
+          },
+          {
+            "label": "Event ID",
+            "value": "4625",
+            "color": "green",
+            "highlight": "green"
+          }
+        ]
+      },
+      "footer": {
+        "text": "4625 = An account failed to log on",
+        "color": "green"
+      },
+      "narration": "यहाँ इभेन्ट आई डी बक्समा चार हजार छ सय पच्चीस टाइप गरेर ओके गर्नुहोस्।",
+      "caption": "Yaha Event ID box ma 4625 type garera OK garnuhos."
+    },
+    {
+      "badge": "STEP 04",
+      "badge_color": "red",
+      "title": "Failed Login List",
+      "visual": {
+        "type": "rows",
+        "rows": [
+          {
+            "label": "Audit Failure",
+            "value": "10:14 AM  •  ID 4625",
+            "color": "red"
+          },
+          {
+            "label": "Audit Failure",
+            "value": "10:15 AM  •  ID 4625",
+            "color": "red"
+          },
+          {
+            "label": "Audit Failure",
+            "value": "10:17 AM  •  ID 4625",
+            "color": "red"
+          }
+        ]
+      },
+      "footer": {
+        "text": "Harek wrong attempt ko exact time dekhinchha",
+        "color": "red"
+      },
+      "narration": "अब तपाईंको स्क्रिनमा सबै असफल लगइन प्रयासहरूको सूची अडिट फेलियर भनेर देखा पर्छ।",
+      "caption": "Aba tapaiko screen ma sabai asaphal login prayasharu ko suchi Audit Failure bhanera dekha parchha."
+    },
+    {
+      "badge": "DETAILS",
+      "badge_color": "blue",
+      "title": "Account & Logon Details",
+      "visual": {
+        "type": "rows",
+        "rows": [
+          {
+            "label": "Target UserName",
+            "value": "Administrator",
+            "color": "yellow",
+            "highlight": "yellow"
+          },
+          {
+            "label": "Logon Type",
+            "value": "2 (Interactive - Local)",
+            "color": "blue"
+          },
+          {
+            "label": "Process",
+            "value": "LogonUI.exe",
+            "color": "gray"
+          }
+        ]
+      },
+      "footer": {
+        "text": "Logon Type 2 = physical keyboard bata try gariyo",
+        "color": "blue"
+      },
+      "narration": "कुनै पनि लगमा क्लिक गरेर हेर्दा कुन युजरनेम प्रयोग गरेर खोल्ने प्रयास गरिएको थियो, प्रस्ट देखिन्छ।",
+      "caption": "Kunai pani log ma click garera herda kun username prayog garera kholne prayas garieko thiyo, prasta dekhinchha."
+    },
+    {
+      "badge": "NETWORK ORIGIN",
+      "badge_color": "purple",
+      "title": "Source Information",
+      "visual": {
+        "type": "rows",
+        "rows": [
+          {
+            "label": "Workstation",
+            "value": "DESKTOP-VICTIM",
+            "color": "white"
+          },
+          {
+            "label": "Source Network IP",
+            "value": "192.168.1.45",
+            "color": "yellow",
+            "highlight": "yellow"
+          },
+          {
+            "label": "Source Port",
+            "value": "54231",
+            "color": "gray"
+          }
+        ]
+      },
+      "footer": {
+        "text": "Local PC ho ki network/RDP bata aayo?",
+        "color": "purple"
+      },
+      "narration": "त्यति मात्र होइन, कम्प्युटर अगाडि बसेर प्रयास गरियो कि नेटवर्क वा आर डी पी बाट, त्यो पनि आईपी ठेगानासहित थाहा हुन्छ।",
+      "caption": "Tyati matra hoina, computer agadi basera prayas gariyo ki network wa RDP bata, tyo pani IP thegana sahita thaha hunchha."
+    },
+    {
+      "badge": "FORENSIC HACK",
+      "badge_color": "yellow",
+      "title": "Failure Reason Codes",
+      "visual": {
+        "type": "rows",
+        "rows": [
+          {
+            "label": "0xC000006A",
+            "value": "Wrong Password entered",
+            "color": "red"
+          },
+          {
+            "label": "0xC0000064",
+            "value": "User does not exist (Guessing)",
+            "color": "yellow"
+          },
+          {
+            "label": "0xC0000234",
+            "value": "Account Locked Out",
+            "color": "blue"
+          }
+        ]
+      },
+      "footer": {
+        "text": "Sub Status code le exact reason batauchha",
+        "color": "green"
+      },
+      "narration": "सब स्टाटस कोड हेरेर पासवर्ड गलत थियो वा नक्कली युजरनेम अनुमान गरिएको थियो भन्ने कुरा समेत खुल्छ।",
+      "caption": "Sub Status code herera password galat thiyo wa nakkali username anuman garieko thiyo bhanne kura samet khulchha."
+    },
+    {
+      "visual": {
+        "type": "check",
+        "headline": "Safalta!",
+        "pills": [
+          "Event 4625 Tracked",
+          "PC Secure!"
+        ]
+      },
+      "narration": "बधाई छ! अब तपाईंले विन्डोजमा अनधिकृत लगइन प्रयासहरू सजिलै समात्न सक्नुहुन्छ।",
+      "caption": "Badhai chha! Aba tapaile Windows ma anadhikrit login prayasharu sajilai samatna saknuhunchha."
+    },
+    {
+      "badge": "NEXT VIDEO TEASER",
+      "badge_color": "yellow",
+      "title": "Auto-lock PC after 3 wrong attempts?",
+      "visual": {
+        "type": "lines",
+        "lines": [
+          {
+            "text": "SECURITY",
+            "color": "yellow",
+            "mono": false,
+            "box": true
+          }
+        ]
+      },
+      "narration": "तीन पटक गलत पासवर्ड हान्दा कम्प्युटर आफैँ लक हुने बनाउन चाहनुहुन्छ भने कमेन्टमा सेक्युरिटी लेख्नुहोस्!",
+      "caption": "Teen patak galat password handa computer aafai lock hune banauna chahnuhunchha bhane comment ma SECURITY lekhnuhos!"
+    },
+    {
+      "visual": {
+        "type": "outro",
+        "name": "I Love Chitwan",
+        "tags": [
+          "Cybersecurity",
+          "Windows Security",
+          "Tech Nepal"
+        ]
+      },
+      "narration": "यस्तै उपयोगी साइबर सुरक्षा र विन्डोज टिप्सका लागि आई लभ चितवन पेज फलो गर्नुहोस्!",
+      "caption": "Yastai upoyogi cyber suraksha ra Windows tips ka lagi I Love Chitwan page follow garnuhos!"
+    }
+  ]
+}
