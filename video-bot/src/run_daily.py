@@ -12,7 +12,7 @@ def main():
     state = json.loads(STATE.read_text()) if STATE.exists() else {"posted": []}
     queue = sorted((ROOT / "content/queue").glob("*.json"))
     todo = [q for q in queue if q.stem not in state["posted"]]
-    if not todo and os.getenv("ANTHROPIC_API_KEY"):
+    if not todo and (os.getenv("GEMINI_API_KEY") or os.getenv("ANTHROPIC_API_KEY")):
         p = generate(datetime.date.today().strftime("auto_%Y%m%d")); todo = [p] if p else []
     if not todo: sys.exit("Queue empty: add JSON files in content/queue/")
     script_path = todo[0]; out = ROOT / "out" / f"{script_path.stem}.mp4"
