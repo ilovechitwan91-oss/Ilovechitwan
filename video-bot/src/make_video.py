@@ -1,0 +1,215 @@
+"""Script JSON -> 1080x1350 MP4 (scene-by-scene cards + karaoke captions + TTS voice)."""
+import argparse, asyncio, json, os, re, subprocess, sys, tempfile
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont
+
+W, H, FPS = 1080, 1350, 30
+HANDLE = os.getenv("PAGE_HANDLE", "@ilovechitwan")
+VOICE = os.getenv("TTS_VOICE", "hi-IN-MadhurNeural")  # NOT Sagar/Hemkala. Alt: hi-IN-SwaraNeural, en-US-AndrewNeural
+RATE = os.getenv("TTS_RATE", "+0%")
+PAD = 0.45  # silence after each scene (sec)
+
+BG, PANEL, BORDER = (6, 11, 20), (12, 20, 36), (31, 47, 77)
+WHITE, BLUE, RED = (255, 255, 255), (59, 130, 246), (239, 68, 68)
+COL = {"green": (34, 197, 94), "yellow": (250, 204, 21), "blue": (96, 165, 250),
+       "red": (248, 113, 113), "purple": (168, 85, 247), "white": (226, 232, 240), "gray": (148, 163, 184)}
+
+ROOT = Path(__file__).resolve().parent.parent
+def font(size, bold=True, mono=False):
+    names = (["assets/fonts/mono.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"] if mono else
+             ["assets/fonts/bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+              "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"])
+    for n in names:
+        p = Path(n) if n.startswith("/") else ROOT / n
+        if p.exists():
+            return ImageFont.truetype(str(p), size)
+    return ImageFont.load_default()
+
+def tw(d, t, f): return d.textlength(t, font=f)
+def center(d, t, y, f, fill, cx=W // 2):
+    d.text((cx - tw(d, t, f) / 2, y), t, font=f, fill=fill)
+def pill(d, cx, y, text, color, f, padx=22, h=44, fill=None):
+    w = tw(d, text, f) + padx * 2
+    d.rounded_rectangle((cx - w / 2, y, cx + w / 2, y + h), radius=h // 2, fill=fill or tuple(int(c * 0.18) for c in color), outline=color, width=2)
+    d.text((cx - tw(d, text, f) / 2, y + (h - f.size) / 2 - 2), text, font=f, fill=color)
+
+def color(c): return COL.get(c, COL["white"]) if isinstance(c, str) else tuple(c)
+
+def draw_logo(d, cx, cy, r=24):
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=BLUE, outline=WHITE, width=2)
+    center(d, "IC", cy - r * 0.6, font(int(r * 0.95)), WHITE, cx)
+
+def base_frame(script, sc):
+    im = Image.new("RGB", (W, H), BG); d = ImageDraw.Draw(im)
+    # top handle pill
+    hf = font(26); hw = tw(d, HANDLE, hf) + 90
+    d.rounded_rectangle((W / 2 - hw / 2, 36, W / 2 + hw / 2, 92), radius=28, fill=(15, 23, 42), outline=BORDER)
+    draw_logo(d, W / 2 - hw / 2 + 36, 64, 18); d.text((W / 2 - hw / 2 + 64, 50), HANDLE, font=hf, fill=WHITE)
+    # hook
+    center(d, script["hook_top"], 125, font(70), WHITE)
+    center(d, script["hook_bottom"], 205, font(70), RED)
+    # panel
+    px0, py0, px1, py1 = 70, 330, W - 70, 960
+    d.rounded_rectangle((px0, py0, px1, py1), radius=26, fill=PANEL, outline=BORDER, width=3)
+    bc = color(sc.get("badge_color", "blue"))
+    if sc.get("badge"): pill(d, W / 2, py0 + 22, sc["badge"], bc, font(22), h=36)
+    if sc.get("title"): center(d, sc["title"], py0 + 78, font(40), WHITE)
+    vis = sc.get("visual", {}); t = vis.get("type", "lines"); y = py0 + 150
+    if t == "keys": draw_keys(d, vis, y + 60)
+    elif t == "check": draw_check(d, vis, py0 + 120)
+    elif t == "outro": draw_outro(d, vis, py0 + 40)
+    elif t == "rows":
+        for r in vis["rows"]:
+            hl = r.get("highlight")
+            d.rounded_rectangle((px0 + 40, y, px1 - 40, y + 66), radius=12, fill=(20, 30, 50),
+                                outline=color(hl) if hl else BORDER, width=2)
+            d.text((px0 + 62, y + 16), r["label"], font=font(26), fill=COL["gray"])
+            vf = font(26, mono=True); v = r["value"]
+            d.text((px1 - 62 - tw(d, v, vf), y + 16), v, font=vf, fill=color(r.get("color", "white")))
+            y += 82
+    else:  # lines
+        for ln in vis.get("lines", []):
+            f = font(27, mono=ln.get("mono", True)); ind = ln.get("indent", 0) * 34
+            txt = ("▸ " if ln.get("tree") else "") + ln["text"]
+            if ln.get("box"):
+                d.rounded_rectangle((px0 + 40 + ind, y - 6, px1 - 40, y + 46), radius=10, fill=(20, 40, 36),
+                                    outline=color(ln.get("color", "green")))
+            d.text((px0 + 62 + ind, y + 4), txt, font=f, fill=color(ln.get("color", "white"))); y += 62
+    ft = sc.get("footer")
+    if ft:
+        fc = color(ft.get("color", "green"))
+        fy = py1 - 110; f = font(26)
+        d.rounded_rectangle((px0 + 40, fy, px1 - 40, fy + 70), radius=14, fill=(18, 28, 46), outline=fc, width=2)
+        center(d, ft["text"], fy + 18, f, fc)
+    return im
+
+def draw_keys(d, vis, y):
+    keys = vis.get("keys", ["WIN", "R"]); kf = font(54); size = 150; gap = 100
+    total = len(keys) * size + (len(keys) - 1) * gap; x = W / 2 - total / 2
+    for i, k in enumerate(keys):
+        d.rounded_rectangle((x, y, x + size, y + size), radius=22, fill=(15, 23, 42), outline=BLUE, width=4)
+        if k.upper() == "WIN":
+            s = 32
+            for dx in (0, 1):
+                for dy in (0, 1):
+                    d.rectangle((x + 36 + dx * (s + 6), y + 36 + dy * (s + 6), x + 36 + dx * (s + 6) + s, y + 36 + dy * (s + 6) + s), fill=BLUE)
+        else: center(d, k, y + 45, kf, WHITE, int(x + size / 2))
+        x += size
+        if i < len(keys) - 1: center(d, "+", y + 40, font(60), COL["gray"], int(x + gap / 2)); x += gap
+    if vis.get("note"): center(d, vis["note"], y + size + 50, font(28), COL["gray"])
+
+def draw_check(d, vis, y):
+    cx = W // 2; r = 80
+    d.ellipse((cx - r, y, cx + r, y + 2 * r), outline=COL["green"], width=7)
+    d.line((cx - 38, y + 82, cx - 8, y + 112, cx + 42, y + 52), fill=COL["green"], width=12, joint="curve")
+    center(d, vis.get("headline", "Congratulations!"), y + 215, font(58), WHITE)
+    pills = vis.get("pills", []); f = font(24); ws = [tw(d, p, f) + 56 for p in pills]
+    x = cx - (sum(ws) + 20 * (len(ws) - 1)) / 2
+    for p, w, c in zip(pills, ws, ["blue", "yellow", "green"]):
+        d.rounded_rectangle((x, y + 320, x + w, y + 366), radius=23, outline=color(c), width=2)
+        d.text((x + 28, y + 331), p, font=f, fill=color(c)); x += w + 20
+
+def draw_outro(d, vis, y):
+    cx = W // 2; draw_logo(d, cx, y + 130, 100)
+    center(d, vis.get("name", "I Love Chitwan"), y + 260, font(50), WHITE)
+    center(d, HANDLE, y + 325, font(30), COL["gray"])
+    d.rounded_rectangle((cx - 150, y + 390, cx + 150, y + 455), radius=32, fill=BLUE)
+    center(d, "+ Follow", y + 404, font(32), WHITE)
+    tags = vis.get("tags", []); f = font(22); ws = [tw(d, t, f) + 40 for t in tags]
+    x = cx - (sum(ws) + 14 * (len(ws) - 1)) / 2
+    for t, w, c in zip(tags, ws, ["blue", "green", "yellow"]):
+        d.rounded_rectangle((x, y + 490, x + w, y + 530), radius=20, outline=color(c), width=2)
+        d.text((x + 20, y + 498), t, font=f, fill=color(c)); x += w + 14
+
+def caption_frame(base, chunk, active):
+    im = base.copy(); d = ImageDraw.Draw(im); f = font(68); maxw = W - 160
+    lines, cur, curw, sp = [], [], 0, tw(d, " ", f)
+    for i, w in enumerate(chunk):
+        ww = tw(d, w, f)
+        if cur and curw + sp + ww > maxw: lines.append(cur); cur, curw = [], 0
+        cur.append((i, w, ww)); curw += ww + (sp if len(cur) > 1 else 0)
+    if cur: lines.append(cur)
+    y = 1090
+    for ln in lines:
+        total = sum(x[2] for x in ln) + sp * (len(ln) - 1); x0 = W / 2 - total / 2
+        for i, w, ww in ln:
+            d.text((x0, y), w, font=f, fill=BLUE if i == active else WHITE); x0 += ww + sp
+        y += 88
+    return im
+
+# ---------- audio ----------
+def run(cmd): subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def dur(p): return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", p]).strip())
+
+def estimate(text, total):
+    ws = text.split(); n = sum(len(w) + 1 for w in ws); t = 0; out = []
+    for w in ws:
+        d_ = total * (len(w) + 1) / n; out.append((w, t, d_)); t += d_
+    return out
+
+async def tts(text, path):
+    import edge_tts
+    words = []
+    try: com = edge_tts.Communicate(text, VOICE, rate=RATE, boundary="WordBoundary")
+    except TypeError: com = edge_tts.Communicate(text, VOICE, rate=RATE)
+    with open(path, "wb") as f:
+        async for ch in com.stream():
+            if ch["type"] == "audio": f.write(ch["data"])
+            elif ch["type"] == "WordBoundary": words.append((ch["text"], ch["offset"] / 1e7, ch["duration"] / 1e7))
+    total = dur(path)
+    if len(words) < 2: words = estimate(text, total)
+    return words, total
+
+def scene_audio(text, out_wav, tmp, no_tts):
+    if no_tts:
+        total = max(2.0, len(text.split()) * 0.38); words = estimate(text, total)
+        run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", str(total + PAD), out_wav])
+        return words, total + PAD
+    mp3 = str(Path(tmp) / (Path(out_wav).stem + ".mp3"))
+    words, total = asyncio.run(tts(text, mp3))
+    run(["ffmpeg", "-y", "-i", mp3, "-af", f"apad=pad_dur={PAD}", "-ar", "48000", "-ac", "2", out_wav])
+    return words, total + PAD
+
+def build(script_path, out_path, no_tts=False):
+    script = json.loads(Path(script_path).read_text(encoding="utf-8"))
+    tmp = tempfile.mkdtemp(prefix="vid_"); segs, wavs = [], []
+    n = 0
+    for si, sc in enumerate(script["scenes"]):
+        base = base_frame(script, sc)
+        wav = str(Path(tmp) / f"a{si:02d}.wav"); wavs.append(wav)
+        words, total = scene_audio(sc["narration"], wav, tmp, no_tts)
+        texts = [w[0] for w in words]; starts = [w[1] for w in words]
+        chunks = [list(range(i, min(i + 5, len(words)))) for i in range(0, len(words), 5)]
+        for ci, idxs in enumerate(chunks):
+            chunk = [texts[i] for i in idxs]
+            for k, wi in enumerate(idxs):
+                t0 = 0 if (ci == 0 and k == 0) else starts[wi]
+                t1 = starts[wi + 1] if wi + 1 < len(words) else total
+                p = Path(tmp) / f"f{n:04d}.png"; caption_frame(base, chunk, k).save(p); n += 1
+                segs.append((str(p), max(0.04, t1 - t0)))
+        print(f"scene {si + 1}/{len(script['scenes'])}: {total:.1f}s", flush=True)
+    lst = Path(tmp) / "frames.txt"
+    with open(lst, "w") as f:
+        for p, d_ in segs: f.write(f"file '{p}'\nduration {d_:.3f}\n")
+        f.write(f"file '{segs[-1][0]}'\n")
+    alst = Path(tmp) / "audio.txt"; alst.write_text("".join(f"file '{w}'\n" for w in wavs))
+    audio = str(Path(tmp) / "audio.wav")
+    run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(alst), "-c", "copy", audio])
+    bgm = ROOT / "assets" / "bgm.mp3"
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    cmd = ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", audio]
+    if bgm.exists():  # optional background music, very low volume
+        cmd += ["-stream_loop", "-1", "-i", str(bgm), "-filter_complex",
+                "[2:a]volume=0.07[b];[1:a][b]amix=inputs=2:duration=first[a]", "-map", "0:v", "-map", "[a]"]
+    else:
+        cmd += ["-map", "0:v", "-map", "1:a"]
+    cmd += ["-vf", f"fps={FPS},scale={W}:{H},format=yuv420p", "-c:v", "libx264", "-preset", "medium", "-crf", "17",
+            "-profile:v", "high", "-maxrate", "10M", "-bufsize", "20M", "-c:a", "aac", "-b:a", "192k",
+            "-movflags", "+faststart", "-shortest", out_path]
+    run(cmd); print("DONE ->", out_path)
+    return script
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(); ap.add_argument("script"); ap.add_argument("-o", "--out", default="out/video.mp4")
+    ap.add_argument("--no-tts", action="store_true", help="silent test render (no internet needed)")
+    a = ap.parse_args(); build(a.script, a.out, a.no_tts)
