@@ -33,7 +33,9 @@ jobs:
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          TTS_ENGINE: gtts
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TTS_ENGINE: gemini
+          GEMINI_VOICE: Cruz
           TTS_VOICE: hi-IN-SwaraNeural
           PAGE_HANDLE: "@ilovechitwan"
         run: python src/run_daily.py
