@@ -155,12 +155,10 @@ def panchang(today):
         vrata.append("औंसी (पितृ तर्पण)")
     special = [DEITY[wd]] + vrata[:1]
 
-    if tname == "पूर्णिमा":
-        banner = "आज पूर्णिमा हो!"
-    elif tname == "औंसी":
-        banner = "आज औंसी हो!"
+    if tname in ("पूर्णिमा", "औंसी"):
+        banner = f"आज {tname} हो!"
     else:
-        banner = f"आज औंसी होइन, पुर्णिमा पनि होइन — {short_paksha} {tname} हो!"
+        banner = f"आज {short_paksha} {tname} हो!"
 
     return dict(
         special=special, banner=banner,
@@ -169,7 +167,7 @@ def panchang(today):
         yoga=f"{YOGAS[yoga_n(rise)]} ({end_text(y_end, today)})",
         abhijit=abhijit,
         rahu=span(RAHU[wd]), yama=span(YAMA[wd]), gulika=span(GULIKA[wd]),
-        sunrise=f"{period(rise)} {tmin(rise)}".replace("बिहान", "बिहान"),
+        sunrise=f"{period(rise)} {tmin(rise)}",
         sunset=f"{tmin(sset)} साँझ",
         sunrise_t=f"{tmin(rise)} बिहान",
     )
@@ -182,7 +180,7 @@ def gen_rashifal(today, p):
 
 १२ वटै राशि (मेष, वृष, मिथुन, कर्कट, सिंह, कन्या, तुला, वृश्चिक, धनु, मकर, कुम्भ, मीन) को आजको राशिफल लेख।
 नियम:
-- प्रत्येकको text सरल नेपालीमा, अधिकतम १२ शब्द, सकारात्मक र सामान्य (पैसा/स्वास्थ्यको पक्का भविष्यवाणी नगर्ने)।
+- प्रत्येकको text सरल नेपालीमा, अधिकतम १० शब्द (५५ अक्षरभन्दा कम), सकारात्मक र सामान्य (पैसा/स्वास्थ्यको पक्का भविष्यवाणी नगर्ने)।
 - प्रत्येक राशिको text फरक हुनुपर्छ।
 - color: नेपालीमा एक शुभ रंग (सेतो, रातो, पहेंलो, खैरो, केसरी, निलो, गुलाबी, हरियो, सिन्दूरी, कालो, बैजनी मध्ये)।
 - number: १ देखि ९ बीचको एउटा अंक, नेपाली अंकमा।
@@ -216,17 +214,16 @@ body{width:1122px;height:1402px;position:relative;overflow:hidden;color:#fff;
 font-family:'Noto Sans Devanagari',sans-serif;font-weight:800;
 background:radial-gradient(ellipse at 50% 20%,#2a66ee 0%,#1a4bd0 35%,#0e2ca8 70%,#081a78 100%)}
 .abs{position:absolute}
-.stroke{paint-order:stroke fill}
 .wheel{left:0;top:0;width:268px}
 .temple{right:0;top:0;width:160px}
-.brand{left:272px;top:30px;font-size:68px;font-weight:900;line-height:1.1;white-space:nowrap;
+.brand{left:272px;top:34px;font-size:58px;font-weight:900;line-height:1.1;white-space:nowrap;
 -webkit-text-stroke:5px #0b1d6e;paint-order:stroke fill}
 .brand .g{color:#ffd23a}
-.tag{left:292px;top:100px;background:linear-gradient(#e61c25,#b30d15);border:3px solid #fff;border-radius:10px;
-padding:0 24px;font-size:28px;font-weight:900;line-height:42px;white-space:nowrap}
-.a1{left:560px;top:10px;width:400px;text-align:center;font-size:70px;font-weight:900;line-height:1.1;
+.tag{left:286px;top:104px;background:linear-gradient(#e61c25,#b30d15);border:3px solid #fff;border-radius:10px;
+padding:0 20px;font-size:24px;font-weight:900;line-height:38px;white-space:nowrap}
+.a1{left:580px;top:12px;width:380px;text-align:center;font-size:60px;font-weight:900;line-height:1.1;
 -webkit-text-stroke:6px #0b1d6e;paint-order:stroke fill}
-.b1{left:550px;top:62px;width:420px;text-align:center;font-size:134px;font-weight:900;line-height:1.1;
+.b1{left:580px;top:62px;width:380px;text-align:center;font-size:112px;font-weight:900;line-height:1.1;
 background:linear-gradient(#fff6a8,#ffc61a 55%,#ff9a00);-webkit-background-clip:text;background-clip:text;color:transparent;
 filter:drop-shadow(0 5px 0 #7a3b00) drop-shadow(0 0 6px #5a2a00)}
 .date{left:222px;top:192px;width:693px;height:62px;border-radius:34px;text-align:center;font-size:38px;font-weight:900;
@@ -238,32 +235,36 @@ background:linear-gradient(#10329a,#0a2478);box-shadow:0 0 10px rgba(255,200,60,
 .ic{position:absolute;left:6px;top:6px;width:128px;bottom:54px;display:flex;align-items:center;justify-content:center;
 font-family:'DejaVu Sans',sans-serif;font-size:80px;color:#ffc61a}
 .ic img{max-width:128px;max-height:100%;object-fit:contain;filter:drop-shadow(0 3px 3px rgba(0,0,0,.45))}
-.tx{position:absolute;left:136px;right:8px;top:6px}
-.tx h2{font-size:42px;font-weight:900;text-align:center;line-height:1.05;
+.tx{position:absolute;left:134px;right:6px;top:4px}
+.tx h2{font-size:36px;font-weight:900;text-align:center;line-height:1.05;
 -webkit-text-stroke:3px #06154f;paint-order:stroke fill}
-.tx p{font-size:21px;font-weight:800;text-align:center;line-height:1.3}
+.tx p{font-size:19px;font-weight:800;text-align:center;line-height:1.22;
+display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .pill{position:absolute;left:12px;right:12px;bottom:8px;height:38px;border-radius:20px;border:2px solid #fff;
 color:#12122a;font-size:22px;font-weight:900;line-height:34px;text-align:center;white-space:nowrap}
 .sp{left:12px;top:1022px;width:1098px;height:268px;border:3px solid #f5c542;border-radius:24px;
 background:linear-gradient(#0c2c9a,#071c78);box-shadow:0 0 10px rgba(255,200,60,.5)}
 .lab{position:absolute;left:50%;top:-27px;transform:translateX(-50%);height:52px;padding:0 64px;border-radius:30px;
 background:linear-gradient(#f0222b,#a30a12);border:3px solid #ffd23a;font-size:38px;font-weight:900;line-height:46px;white-space:nowrap}
-.lamp{left:14px;top:30px;width:104px}
-.l1{left:160px;top:34px;font-size:32px;font-weight:900;line-height:1.35}
+.lamp{left:20px;top:26px;width:84px;
+-webkit-mask-image:radial-gradient(ellipse at 50% 50%,#000 55%,transparent 78%);
+mask-image:radial-gradient(ellipse at 50% 50%,#000 55%,transparent 78%)}
+.l1{left:150px;top:30px;font-size:32px;font-weight:900;line-height:1.3}
 .l1 i,.r1 i{color:#ffd23a;font-style:normal}
-.vd{left:392px;top:34px;height:96px;border-left:2px solid #f5c54299}
-.r1{left:410px;top:28px;font-size:26px;font-weight:800;line-height:1.38;white-space:nowrap}
+.vd{left:392px;top:26px;height:92px;border-left:2px solid #f5c54299}
+.r1{left:410px;top:22px;font-size:24px;font-weight:800;line-height:1.3;white-space:nowrap}
 .banner{left:0;right:0;top:122px;height:46px;background:linear-gradient(#e61c25,#8e0710);
 font-size:36px;font-weight:900;line-height:44px;text-align:center}
-.c1{left:84px;top:174px;width:270px}
-.c2{left:395px;top:172px;width:430px}
-.c3{left:900px;top:174px;width:190px}
+.c1{left:84px;top:176px;width:250px}
+.c2{left:405px;top:172px;width:400px}
+.c3{left:880px;top:176px;width:215px;white-space:nowrap}
 .hd{font-size:29px;font-weight:900;color:#ffd23a;line-height:1.2}
-.dt{font-size:23px;font-weight:800;line-height:1.25}
+.c3 .hd{font-size:24px}
+.dt{font-size:22px;font-weight:800;line-height:1.25}
 .clock{left:14px;top:178px;width:64px}
-.warn{left:340px;top:182px;width:48px}
-.sun{left:830px;top:178px;width:64px}
-.foot{left:0;right:0;top:1304px;text-align:center;font-size:37px;font-weight:900;line-height:1.3}
+.warn{left:352px;top:184px;width:42px}
+.sun{left:812px;top:180px;width:58px}
+.foot{left:0;right:0;top:1308px;text-align:center;font-size:31px;font-weight:900;line-height:1.3;white-space:nowrap}
 """
 
 PILLS = {"सेतो": "#fff", "रातो": "#ff9db8", "पहेंलो": "#ffd23a", "पहेलो": "#ffd23a", "खैरो": "#ffc61a",
@@ -350,17 +351,4 @@ def main():
         A = OUT / "assets"
         build_assets(ref, A)
     else:
-        print("assets/reference.png not found: using plain icons")
-    render(build_html(today, p, rashi, A), img)
-    print("Saved", img)
-    caption = (f"🌟 आजको राशिफल | {WEEKDAYS[today.weekday()]}\n\n"
-               "१२ वटै राशिको आजको फल, शुभ रंग, शुभ अंक र पञ्चाङ्ग माथिको फोटोमा हेर्नुहोस्। 🙏\n\n"
-               "#राशिफल #आजकोराशिफल #हाम्रोचितवन #Chitwan #Nepal")
-    if os.getenv("DRY_RUN") == "1":
-        print("DRY_RUN: not posting")
-        return
-    post_facebook(img, caption)
-
-
-if __name__ == "__main__":
-    main()
+        print("assets/reference.png n
