@@ -169,7 +169,7 @@ def panchang(today):
         yoga=f"{YOGAS[yoga_n(rise)]} ({end_text(y_end, today)})",
         abhijit=abhijit,
         rahu=span(RAHU[wd]), yama=span(YAMA[wd]), gulika=span(GULIKA[wd]),
-        sunrise=f"{period(rise)} {tmin(rise)}",
+        sunrise=f"{period(rise)} {tmin(rise)}".replace("बिहान", "बिहान"),
         sunset=f"{tmin(sset)} साँझ",
         sunrise_t=f"{tmin(rise)} बिहान",
     )
@@ -209,37 +209,61 @@ def gen_rashifal(today, p):
 
 
 # ---------------------------------------------------------------- image
+W, H = 1122, 1402
 CSS = """
 *{box-sizing:border-box;margin:0;padding:0}
-body{width:1080px;height:1350px;font-family:'Noto Sans Devanagari',sans-serif;color:#fff;overflow:hidden;
-background:radial-gradient(circle at 50% 0%,#1b4fd8 0%,#0a2a9c 45%,#061a6b 100%);position:relative}
-body.bg{background:url(BGURL) center/cover}
-.head{display:flex;align-items:center;justify-content:space-between;padding:22px 34px 0;height:210px}
-.brand h1{font-size:62px;font-weight:900;color:#ffd23a;-webkit-text-stroke:2px #fff;paint-order:stroke fill;line-height:1.1}
-.brand h1 span{color:#fff}
-.brand .tag{display:inline-block;background:#d3141c;border:2px solid #ffd23a;border-radius:10px;padding:2px 22px;font-size:25px;font-weight:800;margin-top:4px}
-.title{text-align:center}
-.title .a{font-size:62px;font-weight:900;line-height:1}
-.title .b{font-size:122px;font-weight:900;line-height:1.05;color:#ffc61a;-webkit-text-stroke:3px #7a3b00;paint-order:stroke fill;text-shadow:0 6px 0 #a04e00}
-.date{margin:0 auto;width:880px;text-align:center;background:linear-gradient(#e0161e,#a30a12);border:3px solid #ffd23a;border-radius:40px;font-size:35px;font-weight:900;padding:2px 0}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:18px 18px 0}
-.card{background:linear-gradient(#10308f,#08206f);border:3px solid #f5c542;border-radius:22px;height:186px;padding:10px 12px;position:relative;display:flex;flex-direction:column}
-.row{display:flex;gap:10px;flex:1}
-.ic{width:92px;font-size:78px;line-height:1;color:#ffc61a;text-shadow:0 3px 0 #8a4a00;font-family:'DejaVu Sans',sans-serif;text-align:center;padding-top:10px}
-.ic img{width:92px;height:92px;object-fit:contain}
-.tx h2{font-size:38px;font-weight:900;text-align:center;line-height:1.1}
-.tx p{font-size:19.5px;font-weight:700;line-height:1.3;text-align:center}
-.pill{border-radius:30px;font-size:19px;font-weight:900;color:#111;text-align:center;padding:2px 6px;border:2px solid #fff;white-space:nowrap}
-.special{margin:14px 18px 0;border:3px solid #f5c542;border-radius:22px;background:linear-gradient(#0a2a9c,#061a6b);position:relative;padding:34px 16px 0}
-.special .lab{position:absolute;top:-24px;left:50%;transform:translateX(-50%);background:linear-gradient(#e0161e,#a30a12);border:3px solid #ffd23a;border-radius:30px;padding:0 44px;font-size:32px;font-weight:900;white-space:nowrap}
-.sp{display:flex;gap:16px;font-size:21px;font-weight:800;line-height:1.45}
-.sp .l{width:330px;padding-left:60px}
-.sp .r{flex:1;border-left:2px solid #f5c54288;padding-left:14px}
-.banner{margin:8px -16px 0;background:linear-gradient(#e0161e,#8e0710);font-size:30px;font-weight:900;text-align:center;padding:2px 0}
-.times{display:flex;font-size:20px;font-weight:800;line-height:1.4;padding:6px 8px;gap:10px}
-.times div{flex:1}
-.times b{color:#ffd23a;font-size:23px}
-.foot{text-align:center;font-size:29px;font-weight:900;margin-top:16px}
+body{width:1122px;height:1402px;position:relative;overflow:hidden;color:#fff;
+font-family:'Noto Sans Devanagari',sans-serif;font-weight:800;
+background:radial-gradient(ellipse at 50% 20%,#2a66ee 0%,#1a4bd0 35%,#0e2ca8 70%,#081a78 100%)}
+.abs{position:absolute}
+.stroke{paint-order:stroke fill}
+.wheel{left:0;top:0;width:268px}
+.temple{right:0;top:0;width:160px}
+.brand{left:272px;top:30px;font-size:68px;font-weight:900;line-height:1.1;white-space:nowrap;
+-webkit-text-stroke:5px #0b1d6e;paint-order:stroke fill}
+.brand .g{color:#ffd23a}
+.tag{left:292px;top:100px;background:linear-gradient(#e61c25,#b30d15);border:3px solid #fff;border-radius:10px;
+padding:0 24px;font-size:28px;font-weight:900;line-height:42px;white-space:nowrap}
+.a1{left:560px;top:10px;width:400px;text-align:center;font-size:70px;font-weight:900;line-height:1.1;
+-webkit-text-stroke:6px #0b1d6e;paint-order:stroke fill}
+.b1{left:550px;top:62px;width:420px;text-align:center;font-size:134px;font-weight:900;line-height:1.1;
+background:linear-gradient(#fff6a8,#ffc61a 55%,#ff9a00);-webkit-background-clip:text;background-clip:text;color:transparent;
+filter:drop-shadow(0 5px 0 #7a3b00) drop-shadow(0 0 6px #5a2a00)}
+.date{left:222px;top:192px;width:693px;height:62px;border-radius:34px;text-align:center;font-size:38px;font-weight:900;
+line-height:56px;background:linear-gradient(#f0222b,#a30a12);border:3px solid #ffd23a;box-shadow:0 0 14px #ffb300}
+.grid{left:15px;top:258px;width:1092px;display:grid;grid-template-columns:repeat(3,358px);
+grid-template-rows:192px 170px 183px 170px;gap:8px 9px}
+.card{position:relative;border:3px solid #f5c542;border-radius:24px;overflow:hidden;
+background:linear-gradient(#10329a,#0a2478);box-shadow:0 0 10px rgba(255,200,60,.55)}
+.ic{position:absolute;left:6px;top:6px;width:128px;bottom:54px;display:flex;align-items:center;justify-content:center;
+font-family:'DejaVu Sans',sans-serif;font-size:80px;color:#ffc61a}
+.ic img{max-width:128px;max-height:100%;object-fit:contain;filter:drop-shadow(0 3px 3px rgba(0,0,0,.45))}
+.tx{position:absolute;left:136px;right:8px;top:6px}
+.tx h2{font-size:42px;font-weight:900;text-align:center;line-height:1.05;
+-webkit-text-stroke:3px #06154f;paint-order:stroke fill}
+.tx p{font-size:21px;font-weight:800;text-align:center;line-height:1.3}
+.pill{position:absolute;left:12px;right:12px;bottom:8px;height:38px;border-radius:20px;border:2px solid #fff;
+color:#12122a;font-size:22px;font-weight:900;line-height:34px;text-align:center;white-space:nowrap}
+.sp{left:12px;top:1022px;width:1098px;height:268px;border:3px solid #f5c542;border-radius:24px;
+background:linear-gradient(#0c2c9a,#071c78);box-shadow:0 0 10px rgba(255,200,60,.5)}
+.lab{position:absolute;left:50%;top:-27px;transform:translateX(-50%);height:52px;padding:0 64px;border-radius:30px;
+background:linear-gradient(#f0222b,#a30a12);border:3px solid #ffd23a;font-size:38px;font-weight:900;line-height:46px;white-space:nowrap}
+.lamp{left:14px;top:30px;width:104px}
+.l1{left:160px;top:34px;font-size:32px;font-weight:900;line-height:1.35}
+.l1 i,.r1 i{color:#ffd23a;font-style:normal}
+.vd{left:392px;top:34px;height:96px;border-left:2px solid #f5c54299}
+.r1{left:410px;top:28px;font-size:26px;font-weight:800;line-height:1.38;white-space:nowrap}
+.banner{left:0;right:0;top:122px;height:46px;background:linear-gradient(#e61c25,#8e0710);
+font-size:36px;font-weight:900;line-height:44px;text-align:center}
+.c1{left:84px;top:174px;width:270px}
+.c2{left:395px;top:172px;width:430px}
+.c3{left:900px;top:174px;width:190px}
+.hd{font-size:29px;font-weight:900;color:#ffd23a;line-height:1.2}
+.dt{font-size:23px;font-weight:800;line-height:1.25}
+.clock{left:14px;top:178px;width:64px}
+.warn{left:340px;top:182px;width:48px}
+.sun{left:830px;top:178px;width:64px}
+.foot{left:0;right:0;top:1304px;text-align:center;font-size:37px;font-weight:900;line-height:1.3}
 """
 
 PILLS = {"सेतो": "#fff", "रातो": "#ff9db8", "पहेंलो": "#ffd23a", "पहेलो": "#ffd23a", "खैरो": "#ffc61a",
@@ -247,35 +271,44 @@ PILLS = {"सेतो": "#fff", "रातो": "#ff9db8", "पहेंलो"
          "सिन्दूरी": "#ff9db8", "कालो": "#cfcfcf", "बैजनी": "#d7a8ff"}
 
 
-def build_html(today, p, rashi):
+def build_html(today, p, rashi, A):
+    """A = folder with cut-out assets (or None)."""
     bs = nepali_datetime.date.from_datetime_date(today)
     date_line = (f"{nd(f'{bs.day:02d}')} {MONTHS[bs.month - 1]} {nd(bs.year)} • "
                  f"{WEEKDAYS[today.weekday()]} | {nd(today.day)} {EN_MONTHS[today.month - 1]} {nd(today.year)}")
+
+    def img(name, cls):
+        f = A / f"{name}.png" if A else None
+        return f'<img class="abs {cls}" src="{f.as_uri()}">' if f and f.exists() else ""
+
     cards = ""
     for i, ((name, glyph), r) in enumerate(zip(SIGNS, rashi)):
-        icon_file = HERE / "assets" / "zodiac" / f"{i + 1}.png"
-        icon = (f'<img src="{icon_file.as_uri()}">' if icon_file.exists() else glyph + "\uFE0E")
+        f = A / f"z{i + 1}.png" if A else None
+        icon = f'<img src="{f.as_uri()}">' if f and f.exists() else glyph + "\uFE0E"
         col = PILLS.get(r["color"], "#fff")
-        cards += f"""<div class="card"><div class="row"><div class="ic">{icon}</div>
-<div class="tx"><h2>{name}</h2><p>{r['text']}</p></div></div>
+        cards += f"""<div class="card"><div class="ic">{icon}</div>
+<div class="tx"><h2>{name}</h2><p>{r['text']}</p></div>
 <div class="pill" style="background:{col}">शुभ रंग: {r['color']} | शुभ अंक: {r['number']}</div></div>"""
-    sp_l = "".join(f"<div>◆ {s}</div>" for s in p["special"])
-    bg = HERE / "assets" / "rashifal_bg.jpg"
-    css = CSS.replace("BGURL", bg.as_uri()) if bg.exists() else CSS
-    body_cls = "bg" if bg.exists() else ""
-    return f"""<html><head><meta charset="utf-8"><style>{css}</style></head><body class="{body_cls}">
-<div class="head"><div class="brand"><h1><span>हाम्रो</span> चितवन</h1><div class="tag">सधै खबर, सत्य खबर</div></div>
-<div class="title"><div class="a">आजको</div><div class="b">राशिफल</div></div></div>
-<div class="date">{date_line}</div>
-<div class="grid">{cards}</div>
-<div class="special"><div class="lab">आजको विशेष / पञ्चाङ्ग</div>
-<div class="sp"><div class="l">{sp_l}</div><div class="r"><div>◆ तिथिः {p['tithi']}</div>
-<div>◆ नक्षत्रः {p['nakshatra']}</div><div>◆ योगः {p['yoga']}</div></div></div>
-<div class="banner">{p['banner']}</div>
-<div class="times"><div><b>शुभ समयः</b><br>अभिजित मुहूर्त {p['abhijit']}</div>
-<div><b>⚠ अशुभ समय</b><br>राहुकाल {p['rahu']} | यमगण्ड {p['yama']} | गुलिकाल {p['gulika']}</div>
-<div><b>सुर्योदयः</b> {p['sunrise_t']}<br><b>सुर्यास्तः</b> {p['sunset']}</div></div></div>
-<div class="foot">राशिफल तथा शुभ–अशुभ समय परम्परागत ज्योतिषीय मान्यतामा आधारित छन्!</div>
+    sp_l = "".join(f"<div><i>◆</i> {s}</div>" for s in p["special"])
+    return f"""<html><head><meta charset="utf-8"><style>{CSS}</style></head><body>
+{img('wheel','wheel')}{img('temple','temple')}
+<div class="abs brand"><span>हाम्रो</span> <span class="g">चितवन</span></div>
+<div class="abs tag">सधै खबर, सत्य खबर</div>
+<div class="abs a1">आजको</div><div class="abs b1">राशिफल</div>
+<div class="abs date">{date_line}</div>
+<div class="abs grid">{cards}</div>
+<div class="abs sp">
+<div class="lab">आजको विशेष / पञ्चाङ्ग</div>
+{img('lamp','lamp')}
+<div class="abs l1">{sp_l}</div><div class="abs vd"></div>
+<div class="abs r1"><div><i>◆</i> तिथिः {p['tithi']}</div><div><i>◆</i> नक्षत्रः {p['nakshatra']}</div><div><i>◆</i> योगः {p['yoga']}</div></div>
+<div class="abs banner">{p['banner']}</div>
+{img('clock','clock')}{img('warn','warn')}{img('sun','sun')}
+<div class="abs c1"><div class="hd">शुभ समयः</div><div class="dt">अभिजित मुहूर्त {p['abhijit']}</div></div>
+<div class="abs c2"><div class="hd">अशुभ समय</div><div class="dt">राहुकाल {p['rahu']} | यमगण्ड {p['yama']} | गुलिकाल {p['gulika']}</div></div>
+<div class="abs c3"><div class="hd">सुर्योदयः {p['sunrise_t']}</div><div class="hd">सुर्यास्तः {p['sunset']}</div></div>
+</div>
+<div class="abs foot">राशिफल तथा शुभ–अशुभ समय परम्परागत ज्योतिषीय मान्यतामा आधारित छन्!</div>
 </body></html>"""
 
 
@@ -284,7 +317,7 @@ def render(html, path):
     tmp.write_text(html, encoding="utf-8")
     with sync_playwright() as pw:
         b = pw.chromium.launch()
-        pg = b.new_page(viewport={"width": 1080, "height": 1350})
+        pg = b.new_page(viewport={"width": W, "height": H})
         pg.goto(tmp.resolve().as_uri())
         pg.wait_for_timeout(800)
         pg.screenshot(path=str(path))
@@ -309,7 +342,16 @@ def main():
     print("Panchang:", p)
     rashi = gen_rashifal(today, p)
     img = OUT / f"rashifal_{today.isoformat()}.png"
-    render(build_html(today, p, rashi), img)
+    A = None
+    ref = next((f for f in (HERE / "assets" / "reference.png", HERE.parent / "reference.png") if f.exists()),
+               HERE / "assets" / "reference.png")
+    if ref.exists():
+        from assets import build_assets
+        A = OUT / "assets"
+        build_assets(ref, A)
+    else:
+        print("assets/reference.png not found: using plain icons")
+    render(build_html(today, p, rashi, A), img)
     print("Saved", img)
     caption = (f"🌟 आजको राशिफल | {WEEKDAYS[today.weekday()]}\n\n"
                "१२ वटै राशिको आजको फल, शुभ रंग, शुभ अंक र पञ्चाङ्ग माथिको फोटोमा हेर्नुहोस्। 🙏\n\n"
