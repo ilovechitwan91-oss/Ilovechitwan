@@ -1,4 +1,4 @@
-"""Hamro Chitwan - Daily Rashifal card generator + Facebook publisher."""
+"""Hamro Chitwan - Daily Rashifal card generator + Facebook publisher (Gemini)."""
 import datetime as dt
 import json
 import math
@@ -9,14 +9,12 @@ from zoneinfo import ZoneInfo
 import ephem
 import nepali_datetime
 import requests
-from anthropic import Anthropic
 from playwright.sync_api import sync_playwright
 
 TZ = ZoneInfo("Asia/Kathmandu")
 HERE = pathlib.Path(__file__).parent
 OUT = HERE / "output"
 OUT.mkdir(exist_ok=True)
-MODEL = os.getenv("RASHIFAL_MODEL", "claude-sonnet-4-6")
 
 DIG = str.maketrans("0123456789", "०१२३४५६७८९")
 nd = lambda s: str(s).translate(DIG)
@@ -179,30 +177,35 @@ def panchang(today):
 
 # ---------------------------------------------------------------- rashifal text
 def gen_rashifal(today, p):
-    client = Anthropic()
-    bs = nepali_datetime.date.from_datetime_date(today)
     prompt = f"""तिमी नेपाली ज्योतिषीय राशिफल लेखक हौ। आजको मिति: {today.isoformat()} ({WEEKDAYS[today.weekday()]}),
 तिथि: {p['tithi']}, नक्षत्र: {p['nakshatra']}।
 
 १२ वटै राशि (मेष, वृष, मिथुन, कर्कट, सिंह, कन्या, तुला, वृश्चिक, धनु, मकर, कुम्भ, मीन) को आजको राशिफल लेख।
 नियम:
-- प्रत्येकको text सरल नेपालीमा, अधिकतम १२ शब्द, सकारात्मक र सामान्य (पैसा/स्वास्थ्यको पक्का भविष्यवाणी नगर्ने, सावधानी/संयम जस्ता सुझाव दिन सकिने)।
+- प्रत्येकको text सरल नेपालीमा, अधिकतम १२ शब्द, सकारात्मक र सामान्य (पैसा/स्वास्थ्यको पक्का भविष्यवाणी नगर्ने)।
 - प्रत्येक राशिको text फरक हुनुपर्छ।
 - color: नेपालीमा एक शुभ रंग (सेतो, रातो, पहेंलो, खैरो, केसरी, निलो, गुलाबी, हरियो, सिन्दूरी, कालो, बैजनी मध्ये)।
-- number: १ देखि ९ बीचको एउटा अंक, नेपाली अंकमा (जस्तै ५)।
+- number: १ देखि ९ बीचको एउटा अंक, नेपाली अंकमा।
 
-केवल JSON array फर््काऊ, अरू केही होइन, ठीक १२ वटा object यसरी: [{{"text":"...","color":"...","number":"..."}}]"""
+केवल JSON array फर्काऊ, ठीक १२ वटा object: [{{"text":"...","color":"...","number":"..."}}]"""
+    url = ("https://generativelanguage.googleapis.com/v1beta/models/"
+           f"gemini-2.5-flash:generateContent?key={os.environ['GEMINI_API_KEY']}")
+    body = {"contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json",
+                                 "maxOutputTokens": 8000}}
     for _ in range(3):
-        r = client.messages.create(model=MODEL, max_tokens=2000,
-                                   messages=[{"role": "user", "content": prompt}])
-        raw = r.content[0].text.strip().replace("```json", "").replace("```", "").strip()
+        r = requests.post(url, json=body, timeout=120)
+        if not r.ok:
+            print("Gemini error:", r.status_code, r.text[:300])
+            continue
         try:
-            data = json.loads(raw)
+            raw = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+            data = json.loads(raw.replace("```json", "").replace("```", "").strip())
             if len(data) == 12 and all({"text", "color", "number"} <= set(x) for x in data):
                 return data
-        except json.JSONDecodeError:
+        except (KeyError, IndexError, json.JSONDecodeError):
             pass
-    raise RuntimeError("Could not get valid rashifal JSON from Claude")
+    raise RuntimeError("Could not get valid rashifal JSON from Gemini")
 
 
 # ---------------------------------------------------------------- image
