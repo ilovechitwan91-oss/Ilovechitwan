@@ -167,7 +167,7 @@ def panchang(today):
         yoga=f"{YOGAS[yoga_n(rise)]} ({end_text(y_end, today)})",
         abhijit=abhijit,
         rahu=span(RAHU[wd]), yama=span(YAMA[wd]), gulika=span(GULIKA[wd]),
-        sunrise=f"{period(rise)} {tmin(rise)}",
+        sunrise=f"{period(rise)} {tmin(rise)}".replace("बिहान", "बिहान"),
         sunset=f"{tmin(sset)} साँझ",
         sunrise_t=f"{tmin(rise)} बिहान",
     )
@@ -351,4 +351,17 @@ def main():
         A = OUT / "assets"
         build_assets(ref, A)
     else:
-        print("assets/reference.png n
+        print("assets/reference.png not found: using plain icons")
+    render(build_html(today, p, rashi, A), img)
+    print("Saved", img)
+    caption = (f"🌟 आजको राशिफल | {WEEKDAYS[today.weekday()]}\n\n"
+               "१२ वटै राशिको आजको फल, शुभ रंग, शुभ अंक र पञ्चाङ्ग माथिको फोटोमा हेर्नुहोस्। 🙏\n\n"
+               "#राशिफल #आजकोराशिफल #हाम्रोचितवन #Chitwan #Nepal")
+    if os.getenv("DRY_RUN") == "1":
+        print("DRY_RUN: not posting")
+        return
+    post_facebook(img, caption)
+
+
+if __name__ == "__main__":
+    main()
