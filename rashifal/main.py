@@ -169,7 +169,7 @@ def panchang(today):
         yoga=f"{YOGAS[yoga_n(rise)]} ({end_text(y_end, today)})",
         abhijit=abhijit,
         rahu=span(RAHU[wd]), yama=span(YAMA[wd]), gulika=span(GULIKA[wd]),
-        sunrise=f"{period(rise)} {tmin(rise)}".replace("बिहान", "बिहान"),
+        sunrise=f"{period(rise)} {tmin(rise)}",
         sunset=f"{tmin(sset)} साँझ",
         sunrise_t=f"{tmin(rise)} बिहान",
     )
@@ -189,7 +189,7 @@ def gen_rashifal(today, p):
 
 केवल JSON array फर्काऊ, ठीक १२ वटा object: [{{"text":"...","color":"...","number":"..."}}]"""
     url = ("https://generativelanguage.googleapis.com/v1beta/models/"
-           f"gemini-2.5-flash:generateContent?key={os.environ['GEMINI_API_KEY']}")
+           f"gemini-3.5-flash-lite:generateContent?key={os.environ['GEMINI_API_KEY']}")
     body = {"contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json",
                                  "maxOutputTokens": 8000}}
