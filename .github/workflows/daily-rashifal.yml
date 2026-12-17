@@ -1,0 +1,46 @@
+name: Daily Rashifal
+
+on:
+  schedule:
+    - cron: "15 0 * * *"   # 6:00 AM Nepal time (00:15 UTC), everyday
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "1 = generate image only, do not post"
+        default: "0"
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: rashifal
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install fonts
+        run: sudo apt-get update && sudo apt-get install -y fonts-noto-core fonts-dejavu-core
+
+      - name: Install Python packages
+        run: |
+          pip install -r requirements.txt
+          playwright install --with-deps chromium
+
+      - name: Generate card and post to Facebook
+        env:
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || '0' }}
+        run: python main.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rashifal-card
+          path: rashifal/output/*.png
