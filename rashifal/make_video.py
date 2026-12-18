@@ -1,6 +1,6 @@
 """Daily Rashifal video (1080x1350)
 नेपाली आवाज (लेखसँग वाक्य-वाक्य मिल्ने) + भक्ति संगीत + साउन्ड इफेक्ट।"""
-import asyncio, hashlib, json, os, re, shutil, subprocess, time
+import asyncio, base64, hashlib, json, os, re, shutil, subprocess, time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -16,14 +16,23 @@ AUD = OUT / "audio"
 FPS, W, H = 24, 1080, 1350
 PRESENTER_NAME = "ज्योतिषाचार्य"             # <- आफ्नो नाम यहाँ राख्नुहोस्
 
-# आवाज छान्नुहोस् (सबै शुद्ध नेपाली उच्चारण):
-#   google | nepali_male_calm | nepali_female_calm
+# आवाज छान्नुहोस्:
+#   gemini_male | gemini_male2 | gemini_female | gemini_female2   (Gemini TTS - GEMINI_API_KEY चाहिन्छ)
+#   google | nepali_male_calm | nepali_female_calm                (fallback)
+GEMINI_MODEL = os.environ.get("GEMINI_TTS_MODEL") or "gemini-3.8-flash-tts"   # छिटो/हल्का: gemini-3.8-flash-lite-tts
+GEMINI_STYLE = ("Calm, warm and devotional, like a respected Nepali astrologer reading the daily "
+                "horoscope. Speak clear, natural Nepali (not Hindi), slowly and soothingly.")
+GEMINI_GAP = 3         # दुई request बीचको सेकेन्ड (free limit नकाटियोस् भनेर)
 VOICE_OPTIONS = {
-    "google": ("gtts", None, None, None),
-    "nepali_male_calm": ("edge", "ne-NP-SagarNeural", "-12%", "-8Hz"),
-    "nepali_female_calm": ("edge", "ne-NP-HemkalaNeural", "-10%", "-4Hz"),
+    "gemini_male": dict(kind="gemini", name="Charon"),
+    "gemini_male2": dict(kind="gemini", name="Algieba"),
+    "gemini_female": dict(kind="gemini", name="Sulafat"),
+    "gemini_female2": dict(kind="gemini", name="Kore"),
+    "google": dict(kind="gtts"),
+    "nepali_male_calm": dict(kind="edge", name="ne-NP-SagarNeural", rate="-12%", pitch="-8Hz"),
+    "nepali_female_calm": dict(kind="edge", name="ne-NP-HemkalaNeural", rate="-10%", pitch="-4Hz"),
 }
-VOICE = os.environ.get("RASHIFAL_VOICE") or "google"
+VOICE = os.environ.get("RASHIFAL_VOICE") or ("gemini_male" if os.environ.get("GEMINI_API_KEY") else "google")
 MUSIC_VOLUME = 0.5     # भक्ति संगीतको आवाज (voice बोल्दा आफैँ कम हुन्छ)
 SFX_VOLUME = 0.6       # साउन्ड इफेक्टको आवाज
 
@@ -64,6 +73,12 @@ def split_sentences(text):
     return [s.strip() for s in re.findall(r"[^।]+।?", text) if s.strip()]
 
 
+def sign_sentences(sign):
+    parts = split_sentences(sign["text"])
+    parts[0] = f"{sign['n']} राशि। {parts[0]}"
+    return parts
+
+
 def build_data(now):
     bs = nepali_datetime.date.from_datetime_date(now.date())
     iso = now.strftime("%Y-%m-%d")
@@ -89,17 +104,61 @@ def build_data(now):
 
 
 # ---------- आवाज ----------
-async def _edge(text, path, name, rate, pitch):
+async def _edge(text, path, opt):
     import edge_tts
-    await edge_tts.Communicate(text, name, rate=rate, pitch=pitch).save(str(path))
+    await edge_tts.Communicate(text, opt["name"], rate=opt["rate"], pitch=opt["pitch"]).save(str(path))
+
+
+def _gemini(text, path, opt):
+    import requests
+    key = os.environ["GEMINI_API_KEY"]
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+    body = {"contents": [{"role": "user",
+                          "parts": [{"text": text, "speechMetadata": {"style": GEMINI_STYLE}}]}],
+            "generationConfig": {"responseModalities": ["AUDIO"],
+                                 "speechConfig": {"voiceConfig": {"voice": opt["name"]}}}}
+    for attempt in range(5):
+        r = requests.post(url, headers={"x-goog-api-key": key}, json=body, timeout=180)
+        if r.status_code in (429, 500, 503):
+            wait = 12 * (attempt + 1)
+            print(f"gemini {r.status_code} (limit/busy) - {wait}s पर्खँदै")
+            time.sleep(wait)
+            continue
+        if r.status_code != 200:
+            raise RuntimeError(f"gemini {r.status_code}: {r.text[:300]}")
+        part = r.json()["candidates"][0]["content"]["parts"][0]
+        inline = part.get("inlineData") or part.get("inline_data")
+        if not inline:
+            raise RuntimeError(f"gemini ले audio दिएन: {str(part)[:200]}")
+        raw = base64.b64decode(inline["data"])
+        mime = (inline.get("mimeType") or inline.get("mime_type") or "").lower()
+        if "l16" in mime or "pcm" in mime:       # headerless PCM भए WAV बनाउने
+            tmp = path.with_suffix(".pcm")
+            tmp.write_bytes(raw)
+            run(["ffmpeg", "-y", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", str(tmp),
+                 "-f", "wav", str(path)])
+        else:
+            path.write_bytes(raw)
+        time.sleep(GEMINI_GAP)
+        return
+    raise RuntimeError("gemini: धेरै पटक limit/busy आयो")
 
 
 def tts(text, path, voice=None, strict=False):
-    kind, name, rate, pitch = VOICE_OPTIONS[voice or VOICE]
-    if kind == "edge":
+    opt = VOICE_OPTIONS[voice or VOICE]
+    if opt["kind"] == "gemini":
+        try:
+            _gemini(text, path, opt)
+            return
+        except Exception as e:
+            print(f"Gemini failed: {type(e).__name__}: {e}")
+            if strict:
+                raise
+            print("-> gTTS (Google) प्रयोग गर्दै")
+    elif opt["kind"] == "edge":
         for attempt in range(3):
             try:
-                asyncio.run(_edge(text, path, name, rate, pitch))
+                asyncio.run(_edge(text, path, opt))
                 if path.stat().st_size < 1000:
                     raise RuntimeError("empty audio")
                 return
@@ -134,7 +193,7 @@ def make_voice(steps):
     for sents in steps:
         t, items = 0.5, []
         for text in sents:
-            f, a = AUD / f"{n:03d}.mp3", None
+            f, a = AUD / f"{n:03d}.audio", None
             n += 1
             try:
                 tts(text, f)
@@ -230,7 +289,7 @@ def main():
     AUD.mkdir(parents=True)
 
     steps = ([split_sentences(data["intro"])]
-             + [[f"{s['n']} राशि।"] + split_sentences(s["text"]) for s in data["signs"]]
+             + [sign_sentences(s) for s in data["signs"]]
              + [split_sentences(data["outro"])])
     plan, ok = make_voice(steps)
     print(f"आवाज: {ok} वाक्य बने ({VOICE})")
