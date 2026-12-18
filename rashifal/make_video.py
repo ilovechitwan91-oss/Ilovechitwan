@@ -1,5 +1,6 @@
-"""Daily Rashifal video (1080x1350) - Nepali voice + music, Playwright frames + ffmpeg."""
-import asyncio, hashlib, json, os, shutil, subprocess, time
+"""Daily Rashifal video (1080x1350)
+नेपाली आवाज (लेखसँग वाक्य-वाक्य मिल्ने) + भक्ति संगीत + साउन्ड इफेक्ट।"""
+import asyncio, hashlib, json, os, re, shutil, subprocess, time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -14,16 +15,17 @@ FRAMES = OUT / "frames"
 AUD = OUT / "audio"
 FPS, W, H = 24, 1080, 1350
 PRESENTER_NAME = "ज्योतिषाचार्य"             # <- आफ्नो नाम यहाँ राख्नुहोस्
-# आवाज छान्नुहोस्: hindi_male | hindi_female | google | nepali_male | nepali_female
+
+# आवाज छान्नुहोस् (सबै शुद्ध नेपाली उच्चारण):
+#   google | nepali_male_calm | nepali_female_calm
 VOICE_OPTIONS = {
-    "hindi_male": ("edge", "hi-IN-MadhurNeural"),
-    "hindi_female": ("edge", "hi-IN-SwaraNeural"),
-    "google": ("gtts", None),
-    "nepali_male": ("edge", "ne-NP-SagarNeural"),
-    "nepali_female": ("edge", "ne-NP-HemkalaNeural"),
+    "google": ("gtts", None, None, None),
+    "nepali_male_calm": ("edge", "ne-NP-SagarNeural", "-12%", "-8Hz"),
+    "nepali_female_calm": ("edge", "ne-NP-HemkalaNeural", "-10%", "-4Hz"),
 }
-VOICE = os.environ.get("RASHIFAL_VOICE") or "hindi_male"
-MUSIC_VOLUME = 0.16                          # background music को आवाज (0.05 - 0.3)
+VOICE = os.environ.get("RASHIFAL_VOICE") or "google"
+MUSIC_VOLUME = 0.5     # भक्ति संगीतको आवाज (voice बोल्दा आफैँ कम हुन्छ)
+SFX_VOLUME = 0.6       # साउन्ड इफेक्टको आवाज
 
 SIGNS = [("मेष", "Aries", "♈"), ("वृष", "Taurus", "♉"), ("मिथुन", "Gemini", "♊"),
          ("कर्कट", "Cancer", "♋"), ("सिंह", "Leo", "♌"), ("कन्या", "Virgo", "♍"),
@@ -52,7 +54,14 @@ def seed(*parts):
 
 
 def run(cmd):
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode:
+        print(r.stderr[-1500:])
+        raise SystemExit("❌ ffmpeg command failed")
+
+
+def split_sentences(text):
+    return [s.strip() for s in re.findall(r"[^।]+।?", text) if s.strip()]
 
 
 def build_data(now):
@@ -80,17 +89,17 @@ def build_data(now):
 
 
 # ---------- आवाज ----------
-async def _edge(text, path, name):
+async def _edge(text, path, name, rate, pitch):
     import edge_tts
-    await edge_tts.Communicate(text, name, rate="-8%").save(str(path))
+    await edge_tts.Communicate(text, name, rate=rate, pitch=pitch).save(str(path))
 
 
 def tts(text, path, voice=None, strict=False):
-    kind, name = VOICE_OPTIONS[voice or VOICE]
+    kind, name, rate, pitch = VOICE_OPTIONS[voice or VOICE]
     if kind == "edge":
         for attempt in range(3):
             try:
-                asyncio.run(_edge(text, path, name))
+                asyncio.run(_edge(text, path, name, rate, pitch))
                 if path.stat().st_size < 1000:
                     raise RuntimeError("empty audio")
                 return
@@ -101,7 +110,16 @@ def tts(text, path, voice=None, strict=False):
             raise RuntimeError("edge-tts failed")
         print("-> gTTS (Google) प्रयोग गर्दै")
     from gtts import gTTS
-    gTTS(text, lang="ne").save(str(path))
+    for attempt in range(3):
+        try:
+            gTTS(text, lang="ne").save(str(path))
+            time.sleep(0.3)
+            return
+        except Exception as e:
+            print(f"gTTS try {attempt + 1} failed: {type(e).__name__}: {e}")
+            if attempt == 2:
+                raise
+            time.sleep(2)
 
 
 def duration(path):
@@ -110,55 +128,97 @@ def duration(path):
     return float(out.strip())
 
 
-def make_voice(spoken):
-    """हरेक स्लाइडको आवाज बनाउँछ र स्लाइडको समय (timing) फिर्ता गर्छ।"""
-    AUD.mkdir(parents=True, exist_ok=True)
-    files, timing = [], []
-    for i, text in enumerate(spoken):
-        f, a = AUD / f"{i:02d}.mp3", None
-        try:
-            tts(text, f)
-            a = duration(f)
-        except Exception as e:
-            print(f"voice {i} failed:", e)
-        files.append(f if a else None)
-        a = a or 4.0
-        timing.append(dict(dur=round(max(5.0, a + 1.5), 2), talk=round(a * 0.9, 2)))
-    return files, timing
+def make_voice(steps):
+    """हरेक वाक्य छुट्टाछुट्टै बोल्न लगाउँछ, ताकि लेख र आवाज ठ्याक्कै मिलोस्।"""
+    plan, ok, n = [], 0, 0
+    for sents in steps:
+        t, items = 0.5, []
+        for text in sents:
+            f, a = AUD / f"{n:03d}.mp3", None
+            n += 1
+            try:
+                tts(text, f)
+                a = duration(f)
+                ok += 1
+            except Exception as e:
+                print("voice failed:", text, "->", e)
+            items.append(dict(text=text, start=round(t, 2), dur=round(a or max(1.5, len(text) * 0.07), 2),
+                              file=f if a else None))
+            t += items[-1]["dur"] + 0.3
+        plan.append(dict(sent=items, dur=round(max(5.0, t + 1.2), 2)))
+    return plan, ok
 
 
-def build_voice_track(files, timing):
-    parts = []
-    for i, (f, t) in enumerate(zip(files, timing)):
-        w = AUD / f"p{i:02d}.wav"
-        if f:   # आवाज ०.५ सेकेन्डपछि सुरु हुन्छ
-            run(["ffmpeg", "-y", "-i", str(f), "-af", f"adelay=500|500,apad=whole_dur={t['dur']}",
-                 "-t", str(t["dur"]), "-ar", "44100", "-ac", "2", str(w)])
-        else:
-            run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
-                 "-t", str(t["dur"]), str(w)])
-        parts.append(w)
-    lst = AUD / "list.txt"
+def concat_wavs(parts, out, extra=None):
+    lst = AUD / f"{out.stem}_list.txt"
     lst.write_text("".join(f"file '{p}'\n" for p in parts))
+    cmd = ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(lst)]
+    cmd += extra if extra else ["-c", "copy"]
+    run(cmd + [str(out)])
+
+
+def build_voice_track(plan):
+    parts = []
+    for i, p in enumerate(plan):
+        w = AUD / f"v{i:02d}.wav"
+        items = [s for s in p["sent"] if s["file"]]
+        if not items:
+            run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+                 "-t", str(p["dur"]), str(w)])
+        else:
+            cmd, flt = ["ffmpeg", "-y"], []
+            for j, s in enumerate(items):
+                cmd += ["-i", str(s["file"])]
+                flt.append(f"[{j}]adelay={int(s['start'] * 1000)}:all=1[a{j}]")
+            mix = "".join(f"[a{j}]" for j in range(len(items)))
+            flt.append(f"{mix}amix=inputs={len(items)}:normalize=0:duration=longest,"
+                       f"apad=whole_dur={p['dur']}[o]")
+            run(cmd + ["-filter_complex", ";".join(flt), "-map", "[o]", "-t", str(p["dur"]),
+                       "-ar", "44100", "-ac", "2", str(w)])
+        parts.append(w)
     voice = AUD / "voice.wav"
-    run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(voice)])
+    concat_wavs(parts, voice, ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "44100", "-ac", "2"])
     return voice
 
 
+# ---------- साउन्ड इफेक्ट: हरेक स्लाइडमा "whoosh" + मन्दिरको घण्टी ----------
+def build_sfx_track(plan):
+    sfx = AUD / "sfx.wav"
+    run(["ffmpeg", "-y",
+         "-f", "lavfi", "-i", "anoisesrc=d=1.4:color=pink:amplitude=0.6",
+         "-f", "lavfi", "-i", "aevalsrc=exp(-1.6*t)*(0.5*sin(2*PI*660*t)+0.3*sin(2*PI*1822*t)"
+                             "+0.2*sin(2*PI*3564*t)):s=44100:d=3.2",
+         "-filter_complex",
+         "[0]bandpass=f=1200:width_type=h:w=1500,afade=t=in:d=0.7,afade=t=out:st=0.7:d=0.7,volume=0.5,"
+         "aformat=sample_rates=44100:channel_layouts=stereo[w];"
+         "[1]adelay=1400:all=1,aformat=sample_rates=44100:channel_layouts=stereo[b];"
+         "[w][b]amix=inputs=2:normalize=0:duration=longest", str(sfx)])
+    parts = []
+    for i, p in enumerate(plan):
+        w = AUD / f"e{i:02d}.wav"
+        run(["ffmpeg", "-y", "-i", str(sfx), "-af", f"apad=whole_dur={p['dur']}", "-t", str(p["dur"]), str(w)])
+        parts.append(w)
+    track = AUD / "sfx_track.wav"
+    concat_wavs(parts, track)
+    return track
+
+
+# ---------- भक्ति पृष्ठभूमि संगीत ----------
 def music_track(total):
     for p in (REPO / "music.mp3", REPO / "assets" / "music.mp3"):
         if p.exists():
-            return p
-    # music.mp3 नभए: ffmpeg ले सफ्ट ambient pad बनाउँछ
+            return p          # आफ्नै भक्ति संगीत राख्नुभयो भने त्यही प्रयोग हुन्छ
+    u = "(t-9*floor(t/9))"
+    drone = ("(0.75+0.25*sin(2*PI*0.08*t))*(0.30*sin(2*PI*130.81*t)+0.22*sin(2*PI*261.63*t)"
+             "+0.16*sin(2*PI*196.22*t)+0.10*sin(2*PI*392.44*t)+0.10*sin(2*PI*65.41*t)+0.06*sin(2*PI*523.25*t))")
+    bell = (f"exp(-0.7*{u})*(0.45*sin(2*PI*660*{u})+0.30*sin(2*PI*1822*{u})"
+            f"+0.15*sin(2*PI*3564*{u})+0.10*sin(2*PI*5300*{u}))")
     pad = AUD / "pad.wav"
     d = f"{total + 5:.0f}"
-    cmd = ["ffmpeg", "-y"]
-    for f in (110, 164.81, 220, 277.18, 329.63):
-        cmd += ["-f", "lavfi", "-i", f"sine=f={f}:d={d}"]
-    cmd += ["-filter_complex",
-            "amix=inputs=5:normalize=0,tremolo=f=0.15:d=0.5,aecho=0.8:0.7:600|900:0.4|0.3,lowpass=f=1500",
-            str(pad)]
-    run(cmd)
+    run(["ffmpeg", "-y", "-f", "lavfi", "-i", f"aevalsrc={drone}:s=44100:d={d}",
+         "-f", "lavfi", "-i", f"aevalsrc={bell}:s=44100:d={d}",
+         "-filter_complex", "[0]volume=0.7[a];[1]volume=0.5[b];[a][b]amix=inputs=2:normalize=0,"
+                            "aecho=0.8:0.85:700|1100:0.35|0.25,highpass=f=60", str(pad)])
     return pad
 
 
@@ -167,14 +227,17 @@ def main():
     data, iso = build_data(now)
     shutil.rmtree(OUT, ignore_errors=True)
     FRAMES.mkdir(parents=True)
+    AUD.mkdir(parents=True)
 
-    spoken = [data["intro"]] + [f"{s['n']} राशि। {s['text']}" for s in data["signs"]] + [data["outro"]]
-    files, timing = make_voice(spoken)
-    ok = sum(1 for f in files if f)
-    print(f"आवाज: {ok}/{len(files)} स्लाइडमा बन्यो")
+    steps = ([split_sentences(data["intro"])]
+             + [[f"{s['n']} राशि।"] + split_sentences(s["text"]) for s in data["signs"]]
+             + [split_sentences(data["outro"])])
+    plan, ok = make_voice(steps)
+    print(f"आवाज: {ok} वाक्य बने ({VOICE})")
     if ok == 0:
         raise SystemExit("❌ आवाज बन्न सकेन। माथिका 'failed' लाइनहरू हेर्नुहोस्।")
-    data["timing"] = timing
+    data["timing"] = [dict(dur=p["dur"], sent=[{k: v for k, v in s.items() if k != "file"}
+                                               for s in p["sent"]]) for p in plan]
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -188,18 +251,20 @@ def main():
             page.screenshot(path=str(FRAMES / f"{i:05d}.jpg"), type="jpeg", quality=92)
         browser.close()
 
-    voice = build_voice_track(files, timing)
+    voice = build_voice_track(plan)
+    sfx = build_sfx_track(plan)
     music = music_track(total)
     video = OUT / f"rashifal_{iso}.mp4"
-    flt = (f"[1:a]volume=1.0[v];"
-           f"[2:a]volume={MUSIC_VOLUME},afade=t=in:d=1.5,afade=t=out:st={total - 2.5:.2f}:d=2.5[m];"
-           f"[v][m]amix=inputs=2:duration=first:normalize=0[a]")
-    subprocess.run(["ffmpeg", "-y", "-framerate", str(FPS), "-i", str(FRAMES / "%05d.jpg"),
-                    "-i", str(voice), "-stream_loop", "-1", "-i", str(music),
-                    "-filter_complex", flt, "-map", "0:v", "-map", "[a]",
-                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "medium",
-                    "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.2f}",
-                    "-movflags", "+faststart", str(video)], check=True)
+    flt = (f"[1:a]asplit=2[v1][v2];"
+           f"[2:a]volume={MUSIC_VOLUME},afade=t=in:d=2,afade=t=out:st={total - 2.5:.2f}:d=2.5[m0];"
+           f"[m0][v1]sidechaincompress=threshold=0.02:ratio=6:attack=30:release=600[m];"
+           f"[3:a]volume={SFX_VOLUME}[s];"
+           f"[v2][m][s]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[a]")
+    run(["ffmpeg", "-y", "-framerate", str(FPS), "-i", str(FRAMES / "%05d.jpg"),
+         "-i", str(voice), "-stream_loop", "-1", "-i", str(music), "-i", str(sfx),
+         "-filter_complex", flt, "-map", "0:v", "-map", "[a]",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "medium",
+         "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.2f}", "-movflags", "+faststart", str(video)])
     shutil.copy(video, OUT / "rashifal_latest.mp4")
     shutil.rmtree(FRAMES)
     shutil.rmtree(AUD)
