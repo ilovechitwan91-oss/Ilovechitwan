@@ -59,7 +59,8 @@ async function setup(d){
  gs=d.signs.map(x=>{const e=document.createElement('div');e.className='g';e.textContent=x.g+V;$('ring').appendChild(e);return e});
  $('rt').innerHTML=['करियर','प्रेम','धन','स्वास्थ्य'].map(l=>`<div>${l}<div class="b"><em></em></div></div>`).join('');
  bars=[...document.querySelectorAll('.rt em')];wv=[...document.querySelectorAll('.wv i')];
- S=[{dur:5,text:d.intro,g:'✦',n:'नमस्कार',e:'Welcome'},...d.signs.map((x,i)=>({dur:6,text:x.text,g:x.g,n:x.n,e:x.e,i,c:x.color,num:x.num,r:x.r})),{dur:5,text:d.outro,g:'✦',n:'शुभ दिन',e:'Good day'}];
+ const T=d.timing;
+ S=[{...T[0],text:d.intro,g:'✦',n:'नमस्कार',e:'Welcome'},...d.signs.map((x,i)=>({...T[i+1],text:x.text,g:x.g,n:x.n,e:x.e,i,c:x.color,num:x.num,r:x.r})),{...T[13],text:d.outro,g:'✦',n:'शुभ दिन',e:'Good day'}];
  TOT=S.reduce((a,b)=>a+b.dur,0);
  if(d.photo){const im=new Image();im.src=d.photo;try{await im.decode();$('ph').textContent='';$('ph').appendChild(im)}catch(e){}}
  await document.fonts.ready;return TOT}
@@ -73,7 +74,7 @@ function render(t){
  gs.forEach((e,j)=>{const a=j*30+ang,r=a*Math.PI/180;e.style.left=(350+305*Math.sin(r))+'px';e.style.top=(350-305*Math.cos(r))+'px';let m=((a%360)+360)%360;m=Math.min(m,360-m);const on=p.i!==undefined&&m<15;e.classList.toggle('a',on);e.style.transform=`scale(${on?1.35:1})`});
  if(k!=lastK){lastK=k;$('cg').textContent=p.g+V;$('nm').querySelector('h2').textContent=p.n;$('nm').querySelector('i').textContent=p.e;$('lk').innerHTML=p.c?`शुभ रङ <b>${p.c}</b><br>शुभ अंक <b>${p.num}</b>`:''}
  const pr=E(C(lt/.9));$('c').style.opacity=pr;$('c').style.transform=`scale(${.85+.15*pr})`;$('nm').style.opacity=pr;$('nm').style.transform=`translateY(${30*(1-pr)}px)`;
- const n=Math.floor(Math.max(0,lt-.5)*18),talk=lt>.5&&n<p.text.length;$('tx').textContent=p.text.slice(0,n);
+ let shown='',talk=false;for(const q of p.sent){const f=C((lt-q.start)/(q.dur*.95));if(f>0)shown+=(shown?' ':'')+q.text.slice(0,Math.ceil(f*q.text.length));if(lt>=q.start&&lt<q.start+q.dur)talk=true}$('tx').textContent=shown;
  wv.forEach((e,i)=>e.style.height=(talk?12+30*Math.abs(Math.sin(t*10+i*1.4)):10)+'px');
  const bp=E(C((lt-.4)/1.6));bars.forEach((b,j)=>b.style.width=(p.r?p.r[j]*bp:0)+'%');
  $('bar').style.width=(t/TOT*1012)+'px'}
