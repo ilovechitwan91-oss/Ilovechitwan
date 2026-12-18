@@ -4,6 +4,9 @@ import asyncio, base64, hashlib, json, os, re, shutil, subprocess, time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+import sys
+
+sys.stdout.reconfigure(line_buffering=True)
 
 import nepali_datetime
 from playwright.sync_api import sync_playwright
@@ -22,7 +25,7 @@ PRESENTER_NAME = "ज्योतिषाचार्य"             # <- आ�
 GEMINI_MODEL = os.environ.get("GEMINI_TTS_MODEL") or "gemini-3.8-flash-tts"   # छिटो/हल्का: gemini-3.8-flash-lite-tts
 GEMINI_STYLE = ("Calm, warm and devotional, like a respected Nepali astrologer reading the daily "
                 "horoscope. Speak clear, natural Nepali (not Hindi), slowly and soothingly.")
-GEMINI_GAP = 3         # दुई request बीचको सेकेन्ड (free limit नकाटियोस् भनेर)
+GEMINI_GAP = 6         # दुई request बीचको सेकेन्ड (free limit नकाटियोस् भनेर)
 VOICE_OPTIONS = {
     "gemini_male": dict(kind="gemini", name="Charon"),
     "gemini_male2": dict(kind="gemini", name="Algieba"),
@@ -117,11 +120,12 @@ def _gemini(text, path, opt):
                           "parts": [{"text": text, "speechMetadata": {"style": GEMINI_STYLE}}]}],
             "generationConfig": {"responseModalities": ["AUDIO"],
                                  "speechConfig": {"voiceConfig": {"voice": opt["name"]}}}}
-    for attempt in range(5):
+    for attempt in range(3):
         r = requests.post(url, headers={"x-goog-api-key": key}, json=body, timeout=180)
         if r.status_code in (429, 500, 503):
-            wait = 12 * (attempt + 1)
-            print(f"gemini {r.status_code} (limit/busy) - {wait}s पर्खँदै")
+            wait = 15 * (attempt + 1)
+            print(f"gemini {r.status_code} (limit/busy): {r.text[:250]}")
+            print(f"  -> {wait}s पर्खँदै")
             time.sleep(wait)
             continue
         if r.status_code != 200:
@@ -141,7 +145,7 @@ def _gemini(text, path, opt):
             path.write_bytes(raw)
         time.sleep(GEMINI_GAP)
         return
-    raise RuntimeError("gemini: धेरै पटक limit/busy आयो")
+    raise RuntimeError("gemini: limit/busy - 3 पटक प्रयास गर्दा पनि भएन")
 
 
 def tts(text, path, voice=None, strict=False):
@@ -187,7 +191,7 @@ def duration(path):
     return float(out.strip())
 
 
-def make_voice(steps):
+def make_voice(steps, voice=None, stop_on_fail=False):
     """हरेक वाक्य छुट्टाछुट्टै बोल्न लगाउँछ, ताकि लेख र आवाज ठ्याक्कै मिलोस्।"""
     plan, ok, n = [], 0, 0
     for sents in steps:
@@ -196,11 +200,14 @@ def make_voice(steps):
             f, a = AUD / f"{n:03d}.audio", None
             n += 1
             try:
-                tts(text, f)
+                tts(text, f, voice, strict=stop_on_fail)
                 a = duration(f)
                 ok += 1
+                print(f"  ✓ {ok}: {text[:28]}")
             except Exception as e:
                 print("voice failed:", text, "->", e)
+                if stop_on_fail:
+                    raise
             items.append(dict(text=text, start=round(t, 2), dur=round(a or max(1.5, len(text) * 0.07), 2),
                               file=f if a else None))
             t += items[-1]["dur"] + 0.3
@@ -291,8 +298,17 @@ def main():
     steps = ([split_sentences(data["intro"])]
              + [sign_sentences(s) for s in data["signs"]]
              + [split_sentences(data["outro"])])
-    plan, ok = make_voice(steps)
-    print(f"आवाज: {ok} वाक्य बने ({VOICE})")
+    voice_used = VOICE
+    if VOICE_OPTIONS[VOICE]["kind"] == "gemini":
+        try:
+            plan, ok = make_voice(steps, VOICE, stop_on_fail=True)
+        except Exception as e:
+            print(f"⚠ Gemini बाट आवाज बन्न सकेन ({e}). सबै आवाज Google (gTTS) मा बनाउँदै।")
+            voice_used = "google"
+            plan, ok = make_voice(steps, "google")
+    else:
+        plan, ok = make_voice(steps, VOICE)
+    print(f"आवाज: {ok} वाक्य बने ({voice_used})")
     if ok == 0:
         raise SystemExit("❌ आवाज बन्न सकेन। माथिका 'failed' लाइनहरू हेर्नुहोस्।")
     data["timing"] = [dict(dur=p["dur"], sent=[{k: v for k, v in s.items() if k != "file"}
