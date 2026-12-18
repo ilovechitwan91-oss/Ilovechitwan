@@ -19,23 +19,25 @@ AUD = OUT / "audio"
 FPS, W, H = 24, 1080, 1350
 PRESENTER_NAME = "ज्योतिषाचार्य"             # <- आफ्नो नाम यहाँ राख्नुहोस्
 
-# आवाज छान्नुहोस्:
-#   gemini_male | gemini_male2 | gemini_female | gemini_female2   (Gemini TTS - GEMINI_API_KEY चाहिन्छ)
-#   google | nepali_male_calm | nepali_female_calm                (fallback)
+# आवाज छान्नुहोस् (RASHIFAL_VOICE):
+#   gemini_nepali_female | gemini_nepali_male   <- Gemini को Nepali Voice Library (शुद्ध नेपाली उच्चारण)
+#   gemini_female | gemini_male                 <- Gemini को सामान्य (prebuilt) आवाज
+#   google | nepali_male_calm | nepali_female_calm   (fallback)
 GEMINI_MODEL = os.environ.get("GEMINI_TTS_MODEL") or "gemini-3.8-flash-tts"   # छिटो/हल्का: gemini-3.8-flash-lite-tts
-GEMINI_STYLE = ("Calm, warm and devotional, like a respected Nepali astrologer reading the daily "
-                "horoscope. Speak clear, natural Nepali (not Hindi), slowly and soothingly.")
+GEMINI_STYLE = "Warm and clear, speaking briskly at a lively, energetic pace."
 GEMINI_GAP = 6         # दुई request बीचको सेकेन्ड (free limit नकाटियोस् भनेर)
+GEMINI_VOICE_INDEX = int(os.environ.get("GEMINI_VOICE_INDEX") or 0)   # Voice Test बाट छानेको नम्बर (0,1,2,3)
+VOICE_SPEED = float(os.environ.get("VOICE_SPEED") or 1.15)           # 1.0 = सामान्य, 1.25 = धेरै छिटो
 VOICE_OPTIONS = {
-    "gemini_male": dict(kind="gemini", name="Charon"),
-    "gemini_male2": dict(kind="gemini", name="Algieba"),
+    "gemini_nepali_female": dict(kind="gemini", name="auto:female"),
+    "gemini_nepali_male": dict(kind="gemini", name="auto:male"),
     "gemini_female": dict(kind="gemini", name="Sulafat"),
-    "gemini_female2": dict(kind="gemini", name="Kore"),
+    "gemini_male": dict(kind="gemini", name="Charon"),
     "google": dict(kind="gtts"),
     "nepali_male_calm": dict(kind="edge", name="ne-NP-SagarNeural", rate="-12%", pitch="-8Hz"),
     "nepali_female_calm": dict(kind="edge", name="ne-NP-HemkalaNeural", rate="-10%", pitch="-4Hz"),
 }
-VOICE = os.environ.get("RASHIFAL_VOICE") or ("gemini_male" if os.environ.get("GEMINI_API_KEY") else "google")
+VOICE = os.environ.get("RASHIFAL_VOICE") or ("gemini_nepali_female" if os.environ.get("GEMINI_API_KEY") else "google")
 MUSIC_VOLUME = 0.5     # भक्ति संगीतको आवाज (voice बोल्दा आफैँ कम हुन्छ)
 SFX_VOLUME = 0.6       # साउन्ड इफेक्टको आवाज
 
@@ -107,6 +109,65 @@ def build_data(now):
 
 
 # ---------- आवाज ----------
+_VOICE_CACHE = {}
+
+
+def nepali_voices(gender):
+    """Gemini Voice Library बाट नेपाली आवाजहरूको सूची।"""
+    import requests
+    key = os.environ["GEMINI_API_KEY"]
+    for lang in ("ne-NP", "ne"):
+        r = requests.get("https://generativelanguage.googleapis.com/v1beta/voices",
+                         headers={"x-goog-api-key": key}, timeout=60,
+                         params={"language_code": lang, "gender": gender, "type": "prebuilt",
+                                 "page_size": "50"})
+        if r.status_code != 200:
+            print(f"voices list {r.status_code}: {r.text[:200]}")
+            continue
+        out = []
+        for v in r.json().get("voices", []):
+            vid = v.get("id") or v.get("name")
+            name = v.get("displayName") or v.get("display_name") or str(vid)
+            if vid:
+                out.append(dict(id=vid, name=re.sub(r"[^A-Za-z0-9_-]+", "_", name), desc=v.get("description", "")))
+        if out:
+            return out
+    return []
+
+
+def resolve_voice(name):
+    if not name.startswith("auto:"):
+        return name
+    if name in _VOICE_CACHE:
+        return _VOICE_CACHE[name]
+    gender = name.split(":")[1]
+    try:
+        voices = nepali_voices(gender)
+    except Exception as e:
+        print("voice library error:", e)
+        voices = []
+    if voices:
+        for i, v in enumerate(voices[:8]):
+            print(f"   [{i}] {v['id']} {v['name']} {v['desc'][:50]}")
+        pick = voices[min(GEMINI_VOICE_INDEX, len(voices) - 1)]
+        print(f"नेपाली आवाज: [{min(GEMINI_VOICE_INDEX, len(voices) - 1)}] {pick['name']}")
+        _VOICE_CACHE[name] = pick["id"]
+    else:
+        fb = "Sulafat" if gender == "female" else "Charon"
+        print(f"⚠ नेपाली Voice Library भेटिएन, {fb} प्रयोग गर्दै (उच्चारण पूर्ण नेपाली नहुन सक्छ)")
+        _VOICE_CACHE[name] = fb
+    return _VOICE_CACHE[name]
+
+
+def speed_up(path, factor):
+    """आवाजको गति बढाउँछ (tone नबिग्रने गरी)।"""
+    if abs(factor - 1.0) < 0.01:
+        return
+    tmp = path.with_suffix(".fast.wav")
+    run(["ffmpeg", "-y", "-i", str(path), "-filter:a", f"atempo={factor}", "-ar", "44100", str(tmp)])
+    tmp.replace(path)
+
+
 async def _edge(text, path, opt):
     import edge_tts
     await edge_tts.Communicate(text, opt["name"], rate=opt["rate"], pitch=opt["pitch"]).save(str(path))
@@ -119,7 +180,7 @@ def _gemini(text, path, opt):
     body = {"contents": [{"role": "user",
                           "parts": [{"text": text, "speechMetadata": {"style": GEMINI_STYLE}}]}],
             "generationConfig": {"responseModalities": ["AUDIO"],
-                                 "speechConfig": {"voiceConfig": {"voice": opt["name"]}}}}
+                                 "speechConfig": {"voiceConfig": {"voice": resolve_voice(opt["name"])}}}}
     for attempt in range(3):
         r = requests.post(url, headers={"x-goog-api-key": key}, json=body, timeout=180)
         if r.status_code in (429, 500, 503):
@@ -201,6 +262,7 @@ def make_voice(steps, voice=None, stop_on_fail=False):
             n += 1
             try:
                 tts(text, f, voice, strict=stop_on_fail)
+                speed_up(f, VOICE_SPEED)
                 a = duration(f)
                 ok += 1
                 print(f"  ✓ {ok}: {text[:28]}")
@@ -210,7 +272,7 @@ def make_voice(steps, voice=None, stop_on_fail=False):
                     raise
             items.append(dict(text=text, start=round(t, 2), dur=round(a or max(1.5, len(text) * 0.07), 2),
                               file=f if a else None))
-            t += items[-1]["dur"] + 0.3
+            t += items[-1]["dur"] + 0.2
         plan.append(dict(sent=items, dur=round(max(5.0, t + 1.2), 2)))
     return plan, ok
 
