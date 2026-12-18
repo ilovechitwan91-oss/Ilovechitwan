@@ -14,9 +14,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install edge-tts gTTS nepali-datetime playwright
-      - run: python rashifal/voice_test.py
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pip install edge-tts gTTS requests nepali-datetime playwright
+      - name: Make samples
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python rashifal/voice_test.py
       - uses: actions/upload-artifact@v4
         with:
           name: voice-samples
-          path: output/voice_samples/*.mp3
+          path: output/voice_samples/*
