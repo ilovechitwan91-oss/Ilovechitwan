@@ -1,5 +1,5 @@
 """Daily Rashifal video (1080x1350) - Nepali voice + music, Playwright frames + ffmpeg."""
-import asyncio, hashlib, json, os, shutil, subprocess
+import asyncio, hashlib, json, os, shutil, subprocess, time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -87,16 +87,19 @@ async def _edge(text, path, name):
 
 def tts(text, path, voice=None, strict=False):
     kind, name = VOICE_OPTIONS[voice or VOICE]
-    try:
-        if kind == "edge":
-            asyncio.run(_edge(text, path, name))
-            if path.stat().st_size < 1000:
-                raise RuntimeError("empty audio")
-            return
-    except Exception as e:
+    if kind == "edge":
+        for attempt in range(3):
+            try:
+                asyncio.run(_edge(text, path, name))
+                if path.stat().st_size < 1000:
+                    raise RuntimeError("empty audio")
+                return
+            except Exception as e:
+                print(f"edge-tts try {attempt + 1} failed: {type(e).__name__}: {e}")
+                time.sleep(2)
         if strict:
-            raise
-        print("edge-tts failed, trying gTTS:", e)
+            raise RuntimeError("edge-tts failed")
+        print("-> gTTS (Google) प्रयोग गर्दै")
     from gtts import gTTS
     gTTS(text, lang="ne").save(str(path))
 
@@ -167,6 +170,10 @@ def main():
 
     spoken = [data["intro"]] + [f"{s['n']} राशि। {s['text']}" for s in data["signs"]] + [data["outro"]]
     files, timing = make_voice(spoken)
+    ok = sum(1 for f in files if f)
+    print(f"आवाज: {ok}/{len(files)} स्लाइडमा बन्यो")
+    if ok == 0:
+        raise SystemExit("❌ आवाज बन्न सकेन। माथिका 'failed' लाइनहरू हेर्नुहोस्।")
     data["timing"] = timing
 
     with sync_playwright() as p:
