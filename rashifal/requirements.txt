@@ -1,3 +1,5 @@
 playwright
 nepali-datetime
 requests
+edge-tts
+gTTS
