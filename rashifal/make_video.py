@@ -1,5 +1,5 @@
-"""Daily Rashifal video (1080x1350) - Playwright frames + ffmpeg."""
-import hashlib, json, shutil, subprocess
+"""Daily Rashifal video (1080x1350) - Nepali voice + music, Playwright frames + ffmpeg."""
+import asyncio, hashlib, json, os, shutil, subprocess
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -11,8 +11,19 @@ ROOT = Path(__file__).resolve().parent      # rashifal/
 REPO = ROOT.parent
 OUT = REPO / "output"
 FRAMES = OUT / "frames"
+AUD = OUT / "audio"
 FPS, W, H = 24, 1080, 1350
 PRESENTER_NAME = "ज्योतिषाचार्य"             # <- आफ्नो नाम यहाँ राख्नुहोस्
+# आवाज छान्नुहोस्: hindi_male | hindi_female | google | nepali_male | nepali_female
+VOICE_OPTIONS = {
+    "hindi_male": ("edge", "hi-IN-MadhurNeural"),
+    "hindi_female": ("edge", "hi-IN-SwaraNeural"),
+    "google": ("gtts", None),
+    "nepali_male": ("edge", "ne-NP-SagarNeural"),
+    "nepali_female": ("edge", "ne-NP-HemkalaNeural"),
+}
+VOICE = os.environ.get("RASHIFAL_VOICE") or "hindi_male"
+MUSIC_VOLUME = 0.16                          # background music को आवाज (0.05 - 0.3)
 
 SIGNS = [("मेष", "Aries", "♈"), ("वृष", "Taurus", "♉"), ("मिथुन", "Gemini", "♊"),
          ("कर्कट", "Cancer", "♋"), ("सिंह", "Leo", "♌"), ("कन्या", "Virgo", "♍"),
@@ -40,12 +51,15 @@ def seed(*parts):
     return int(hashlib.md5("-".join(map(str, parts)).encode()).hexdigest(), 16)
 
 
+def run(cmd):
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def build_data(now):
     bs = nepali_datetime.date.from_datetime_date(now.date())
     iso = now.strftime("%Y-%m-%d")
-    # वैकल्पिक: rashifal/today.json ({"मेष": "आजको लेख", ...}) राखेमा त्यही प्रयोग हुन्छ
     custom = {}
-    f = ROOT / "today.json"
+    f = ROOT / "today.json"            # वैकल्पिक: {"मेष": "आजको लेख", ...}
     if f.exists():
         custom = json.loads(f.read_text(encoding="utf-8"))
     signs = []
@@ -65,11 +79,95 @@ def build_data(now):
         photo=photo.as_uri() if photo.exists() else None), iso
 
 
+# ---------- आवाज ----------
+async def _edge(text, path, name):
+    import edge_tts
+    await edge_tts.Communicate(text, name, rate="-8%").save(str(path))
+
+
+def tts(text, path, voice=None, strict=False):
+    kind, name = VOICE_OPTIONS[voice or VOICE]
+    try:
+        if kind == "edge":
+            asyncio.run(_edge(text, path, name))
+            if path.stat().st_size < 1000:
+                raise RuntimeError("empty audio")
+            return
+    except Exception as e:
+        if strict:
+            raise
+        print("edge-tts failed, trying gTTS:", e)
+    from gtts import gTTS
+    gTTS(text, lang="ne").save(str(path))
+
+
+def duration(path):
+    out = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                                   "-of", "csv=p=0", str(path)], text=True)
+    return float(out.strip())
+
+
+def make_voice(spoken):
+    """हरेक स्लाइडको आवाज बनाउँछ र स्लाइडको समय (timing) फिर्ता गर्छ।"""
+    AUD.mkdir(parents=True, exist_ok=True)
+    files, timing = [], []
+    for i, text in enumerate(spoken):
+        f, a = AUD / f"{i:02d}.mp3", None
+        try:
+            tts(text, f)
+            a = duration(f)
+        except Exception as e:
+            print(f"voice {i} failed:", e)
+        files.append(f if a else None)
+        a = a or 4.0
+        timing.append(dict(dur=round(max(5.0, a + 1.5), 2), talk=round(a * 0.9, 2)))
+    return files, timing
+
+
+def build_voice_track(files, timing):
+    parts = []
+    for i, (f, t) in enumerate(zip(files, timing)):
+        w = AUD / f"p{i:02d}.wav"
+        if f:   # आवाज ०.५ सेकेन्डपछि सुरु हुन्छ
+            run(["ffmpeg", "-y", "-i", str(f), "-af", f"adelay=500|500,apad=whole_dur={t['dur']}",
+                 "-t", str(t["dur"]), "-ar", "44100", "-ac", "2", str(w)])
+        else:
+            run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+                 "-t", str(t["dur"]), str(w)])
+        parts.append(w)
+    lst = AUD / "list.txt"
+    lst.write_text("".join(f"file '{p}'\n" for p in parts))
+    voice = AUD / "voice.wav"
+    run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(voice)])
+    return voice
+
+
+def music_track(total):
+    for p in (REPO / "music.mp3", REPO / "assets" / "music.mp3"):
+        if p.exists():
+            return p
+    # music.mp3 नभए: ffmpeg ले सफ्ट ambient pad बनाउँछ
+    pad = AUD / "pad.wav"
+    d = f"{total + 5:.0f}"
+    cmd = ["ffmpeg", "-y"]
+    for f in (110, 164.81, 220, 277.18, 329.63):
+        cmd += ["-f", "lavfi", "-i", f"sine=f={f}:d={d}"]
+    cmd += ["-filter_complex",
+            "amix=inputs=5:normalize=0,tremolo=f=0.15:d=0.5,aecho=0.8:0.7:600|900:0.4|0.3,lowpass=f=1500",
+            str(pad)]
+    run(cmd)
+    return pad
+
+
 def main():
     now = datetime.now(ZoneInfo("Asia/Kathmandu"))
     data, iso = build_data(now)
     shutil.rmtree(OUT, ignore_errors=True)
     FRAMES.mkdir(parents=True)
+
+    spoken = [data["intro"]] + [f"{s['n']} राशि। {s['text']}" for s in data["signs"]] + [data["outro"]]
+    files, timing = make_voice(spoken)
+    data["timing"] = timing
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -83,17 +181,21 @@ def main():
             page.screenshot(path=str(FRAMES / f"{i:05d}.jpg"), type="jpeg", quality=92)
         browser.close()
 
+    voice = build_voice_track(files, timing)
+    music = music_track(total)
     video = OUT / f"rashifal_{iso}.mp4"
-    cmd = ["ffmpeg", "-y", "-framerate", str(FPS), "-i", str(FRAMES / "%05d.jpg")]
-    music = REPO / "music.mp3"                 # वैकल्पिक: background music
-    if music.exists():
-        cmd += ["-stream_loop", "-1", "-i", str(music), "-shortest",
-                "-af", f"afade=t=out:st={total - 2}:d=2", "-c:a", "aac", "-b:a", "192k"]
-    cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
-            "-preset", "medium", "-movflags", "+faststart", str(video)]
-    subprocess.run(cmd, check=True)
+    flt = (f"[1:a]volume=1.0[v];"
+           f"[2:a]volume={MUSIC_VOLUME},afade=t=in:d=1.5,afade=t=out:st={total - 2.5:.2f}:d=2.5[m];"
+           f"[v][m]amix=inputs=2:duration=first:normalize=0[a]")
+    subprocess.run(["ffmpeg", "-y", "-framerate", str(FPS), "-i", str(FRAMES / "%05d.jpg"),
+                    "-i", str(voice), "-stream_loop", "-1", "-i", str(music),
+                    "-filter_complex", flt, "-map", "0:v", "-map", "[a]",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "medium",
+                    "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.2f}",
+                    "-movflags", "+faststart", str(video)], check=True)
     shutil.copy(video, OUT / "rashifal_latest.mp4")
     shutil.rmtree(FRAMES)
+    shutil.rmtree(AUD)
     (OUT / "caption.txt").write_text(
         f"🔮 आजको राशिफल | {data['d1']}\n{data['d2']}\n\n"
         "आफ्नो राशि कमेन्टमा लेख्नुहोस्।\n\n#राशिफल #आजकोराशिफल #Chitwan",
