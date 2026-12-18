@@ -173,40 +173,62 @@ async def _edge(text, path, opt):
     await edge_tts.Communicate(text, opt["name"], rate=opt["rate"], pitch=opt["pitch"]).save(str(path))
 
 
-def _gemini(text, path, opt):
+_MODELS = None
+
+
+def _gemini_request(url, key, text, voice, meta_key):
     import requests
-    key = os.environ["GEMINI_API_KEY"]
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
     body = {"contents": [{"role": "user",
-                          "parts": [{"text": text, "speechMetadata": {"style": GEMINI_STYLE}}]}],
+                          "parts": [{"text": text, meta_key: {"style": GEMINI_STYLE}}]}],
             "generationConfig": {"responseModalities": ["AUDIO"],
-                                 "speechConfig": {"voiceConfig": {"voice": resolve_voice(opt["name"])}}}}
-    for attempt in range(3):
-        r = requests.post(url, headers={"x-goog-api-key": key}, json=body, timeout=180)
-        if r.status_code in (429, 500, 503):
-            wait = 15 * (attempt + 1)
-            print(f"gemini {r.status_code} (limit/busy): {r.text[:250]}")
-            print(f"  -> {wait}s पर्खँदै")
-            time.sleep(wait)
-            continue
-        if r.status_code != 200:
-            raise RuntimeError(f"gemini {r.status_code}: {r.text[:300]}")
-        part = r.json()["candidates"][0]["content"]["parts"][0]
-        inline = part.get("inlineData") or part.get("inline_data")
-        if not inline:
-            raise RuntimeError(f"gemini ले audio दिएन: {str(part)[:200]}")
-        raw = base64.b64decode(inline["data"])
-        mime = (inline.get("mimeType") or inline.get("mime_type") or "").lower()
-        if "l16" in mime or "pcm" in mime:       # headerless PCM भए WAV बनाउने
-            tmp = path.with_suffix(".pcm")
-            tmp.write_bytes(raw)
-            run(["ffmpeg", "-y", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", str(tmp),
-                 "-f", "wav", str(path)])
-        else:
-            path.write_bytes(raw)
-        time.sleep(GEMINI_GAP)
-        return
-    raise RuntimeError("gemini: limit/busy - 3 पटक प्रयास गर्दा पनि भएन")
+                                 "speechConfig": {"voiceConfig": {"voice": voice}}}}
+    return requests.post(url, headers={"x-goog-api-key": key}, json=body, timeout=180)
+
+
+def _gemini(text, path, opt):
+    global _MODELS
+    key = os.environ["GEMINI_API_KEY"]
+    voice = resolve_voice(opt["name"])
+    if _MODELS is None:   # पहिलो model मा limit/error आए अर्को model (छुट्टै free quota) प्रयास गर्ने
+        _MODELS = [GEMINI_MODEL] + [m for m in ("gemini-3.8-flash-lite-tts",) if m != GEMINI_MODEL]
+    errors = []
+    for model in list(_MODELS):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        r = None
+        for attempt in range(2):
+            r = _gemini_request(url, key, text, voice, "speechMetadata")
+            if r.status_code == 400:            # फरक field-name format प्रयास
+                r = _gemini_request(url, key, text, voice, "speech_metadata")
+            if r.status_code in (429, 500, 503) and attempt == 0:
+                print(f"gemini {model} {r.status_code}: {r.text[:250]}")
+                print("  -> 20s पर्खँदै")
+                time.sleep(20)
+                continue
+            break
+        if r.status_code == 200:
+            part = r.json()["candidates"][0]["content"]["parts"][0]
+            inline = part.get("inlineData") or part.get("inline_data")
+            if not inline:
+                errors.append(f"{model}: audio आएन {str(part)[:200]}")
+                print("gemini error:", errors[-1])
+                continue
+            raw = base64.b64decode(inline["data"])
+            mime = (inline.get("mimeType") or inline.get("mime_type") or "").lower()
+            if "l16" in mime or "pcm" in mime:       # headerless PCM भए WAV बनाउने
+                tmp = path.with_suffix(".pcm")
+                tmp.write_bytes(raw)
+                run(["ffmpeg", "-y", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", str(tmp),
+                     "-f", "wav", str(path)])
+            else:
+                path.write_bytes(raw)
+            if _MODELS[0] != model:
+                print(f"✓ {model} प्रयोग हुँदै")
+                _MODELS = [model]
+            time.sleep(GEMINI_GAP)
+            return
+        errors.append(f"{model} {r.status_code}: {r.text[:300]}")
+        print("gemini error:", errors[-1])
+    raise RuntimeError(" | ".join(errors))
 
 
 def tts(text, path, voice=None, strict=False):
@@ -366,6 +388,7 @@ def main():
             plan, ok = make_voice(steps, VOICE, stop_on_fail=True)
         except Exception as e:
             print(f"⚠ Gemini बाट आवाज बन्न सकेन ({e}). सबै आवाज Google (gTTS) मा बनाउँदै।")
+            print("::warning::Gemini आवाज बन्न सकेन - Google आवाज प्रयोग भयो। माथिको 'gemini error' लाइन हेर्नुहोस्।")
             voice_used = "google"
             plan, ok = make_voice(steps, "google")
     else:
