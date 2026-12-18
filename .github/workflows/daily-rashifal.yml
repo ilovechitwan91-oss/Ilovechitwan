@@ -34,6 +34,8 @@ jobs:
           playwright install --with-deps chromium
 
       - name: Build video
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python rashifal/make_video.py
 
       - uses: actions/upload-artifact@v4
