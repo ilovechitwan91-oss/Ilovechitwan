@@ -25,6 +25,7 @@ PRESENTER_NAME = "ज्योतिषाचार्य"             # <- आ�
 #   google | nepali_male_calm | nepali_female_calm   (fallback)
 GEMINI_MODEL = os.environ.get("GEMINI_TTS_MODEL") or "gemini-3.8-flash-tts"   # छिटो/हल्का: gemini-3.8-flash-lite-tts
 GEMINI_STYLE = "Warm and clear, speaking briskly at a lively, energetic pace."
+GEMINI_BATCH = (os.environ.get("GEMINI_BATCH") or "1") != "0"   # 1 = सबै लेख एउटै request मा (free quota बचाउन)
 GEMINI_GAP = 6         # दुई request बीचको सेकेन्ड (free limit नकाटियोस् भनेर)
 GEMINI_VOICE_INDEX = int(os.environ.get("GEMINI_VOICE_INDEX") or 0)   # Voice Test बाट छानेको नम्बर (0,1,2,3)
 VOICE_SPEED = float(os.environ.get("VOICE_SPEED") or 1.15)           # 1.0 = सामान्य, 1.25 = धेरै छिटो
@@ -155,6 +156,7 @@ def resolve_voice(name):
     else:
         fb = "Sulafat" if gender == "female" else "Charon"
         print(f"⚠ नेपाली Voice Library भेटिएन, {fb} प्रयोग गर्दै (उच्चारण पूर्ण नेपाली नहुन सक्छ)")
+        VOICE_LOG.append(f"Nepali Voice Library खाली/error - {fb} प्रयोग भयो")
         _VOICE_CACHE[name] = fb
     return _VOICE_CACHE[name]
 
@@ -174,6 +176,7 @@ async def _edge(text, path, opt):
 
 
 _MODELS = None
+VOICE_LOG = []
 
 
 def _gemini_request(url, key, text, voice, meta_key):
@@ -228,6 +231,7 @@ def _gemini(text, path, opt):
             return
         errors.append(f"{model} {r.status_code}: {r.text[:300]}")
         print("gemini error:", errors[-1])
+    VOICE_LOG.extend(errors)
     raise RuntimeError(" | ".join(errors))
 
 
@@ -274,8 +278,54 @@ def duration(path):
     return float(out.strip())
 
 
+def detect_silences(path):
+    r = subprocess.run(["ffmpeg", "-i", str(path), "-af", "silencedetect=noise=-38dB:d=0.3",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    starts = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", r.stderr)]
+    ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", r.stderr)]
+    return [(max(a, 0.0), ends[i] if i < len(ends) else None) for i, a in enumerate(starts)]
+
+
+def gemini_single_pass(steps, opt):
+    """सबै वाक्य एउटै Gemini request मा बोल्न लगाएर, बीचका pause बाट वाक्य छुट्याउँछ।"""
+    sents = [x for st in steps for x in st]
+    n = len(sents)
+    src = AUD / "all.audio"
+    _gemini(" <long pause> ".join(sents), src, opt)
+    total = duration(src)
+    sil = [(a, b) for a, b in detect_silences(src) if b is not None and a > 0.2 and b < total - 0.1]
+    if len(sil) < n - 1:
+        raise RuntimeError(f"वाक्य छुट्याउन सकिएन (pause {len(sil)}/{n - 1})")
+    best = sorted(sorted(sil, key=lambda x: x[1] - x[0], reverse=True)[:n - 1])
+    bounds, prev = [], 0.0
+    for a, b in best:
+        bounds.append((prev, a))
+        prev = b
+    bounds.append((prev, total))
+    rates = [(e - st) / max(1, len(t)) for (st, e), t in zip(bounds, sents)]
+    med = sorted(rates)[len(rates) // 2]
+    if any(r > med * 2.5 or r < med / 2.5 for r in rates):
+        raise RuntimeError("वाक्य-विभाजन मेल खाएन")
+    files = []
+    for i, (st, e) in enumerate(bounds):
+        f = AUD / f"{i:03d}.audio"
+        run(["ffmpeg", "-y", "-i", str(src), "-ss", f"{st:.3f}", "-t", f"{max(e - st, 0.2):.3f}",
+             "-f", "wav", str(f)])
+        files.append(f)
+    print(f"✓ एउटै Gemini request बाट {n} वाक्य छुट्याइयो")
+    return files
+
+
 def make_voice(steps, voice=None, stop_on_fail=False):
     """हरेक वाक्य छुट्टाछुट्टै बोल्न लगाउँछ, ताकि लेख र आवाज ठ्याक्कै मिलोस्।"""
+    opt = VOICE_OPTIONS[voice or VOICE]
+    pre = None
+    if opt["kind"] == "gemini" and GEMINI_BATCH:
+        try:
+            pre = gemini_single_pass(steps, opt)
+        except Exception as e:
+            print(f"एउटै request बाट भएन, वाक्य-वाक्य गरी प्रयास गर्दै: {e}")
+            VOICE_LOG.append(f"single-pass: {str(e)[:200]}")
     plan, ok, n = [], 0, 0
     for sents in steps:
         t, items = 0.5, []
@@ -283,7 +333,8 @@ def make_voice(steps, voice=None, stop_on_fail=False):
             f, a = AUD / f"{n:03d}.audio", None
             n += 1
             try:
-                tts(text, f, voice, strict=stop_on_fail)
+                if not pre:
+                    tts(text, f, voice, strict=stop_on_fail)
                 speed_up(f, VOICE_SPEED)
                 a = duration(f)
                 ok += 1
@@ -295,6 +346,78 @@ def make_voice(steps, voice=None, stop_on_fail=False):
             items.append(dict(text=text, start=round(t, 2), dur=round(a or max(1.5, len(text) * 0.07), 2),
                               file=f if a else None))
             t += items[-1]["dur"] + 0.2
+        plan.append(dict(sent=items, dur=round(max(5.0, t + 1.2), 2)))
+    return plan, ok
+
+
+def _silences(path):
+    r = subprocess.run(["ffmpeg", "-i", str(path), "-af", "silencedetect=noise=-38dB:d=0.15",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    starts = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", r.stderr)]
+    ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", r.stderr)]
+    return starts, ends
+
+
+def split_by_pauses(path, sents):
+    """एउटै लामो आवाजलाई वाक्य-वाक्यमा काट्ने बिन्दुहरू (सेकेन्ड) फिर्ता गर्छ।"""
+    total = duration(path)
+    starts, ends = _silences(path)
+    if len(starts) > len(ends):
+        ends.append(total)
+    pairs = list(zip(starts, ends))
+    lead, tail = 0.0, total
+    if pairs and pairs[0][0] <= 0.05:          # सुरुको चुपचाप
+        lead = pairs[0][1]
+        pairs = pairs[1:]
+    if pairs and pairs[-1][1] >= total - 0.05:  # अन्तिमको चुपचाप
+        tail = pairs[-1][0]
+        pairs = pairs[:-1]
+    n = len(sents)
+    chars = [max(1, len(x)) for x in sents]
+    internal = pairs
+    cuts = None
+    if len(internal) >= n - 1:
+        top = sorted(sorted(internal, key=lambda p: p[1] - p[0], reverse=True)[:n - 1])
+        pts = [lead] + [(a + b) / 2 for a, b in top] + [tail]
+        rates = [(pts[i + 1] - pts[i]) / chars[i] for i in range(n)]
+        med = sorted(rates)[n // 2]
+        if all(0.4 * med <= r <= 2.3 * med for r in rates):
+            cuts = pts
+    if cuts is None:
+        print("⚠ वाक्य-सीमा pause बाट पत्ता लागेन, अक्षर-अनुपातबाट बाँड्दै")
+        span, cum, cuts = tail - lead, 0, [lead]
+        for c in chars:
+            cum += c
+            cuts.append(lead + span * cum / sum(chars))
+    return cuts
+
+
+def make_voice_single(steps, voice=None):
+    """पूरै narration एउटै Gemini request मा बनाउँछ (free quota बचाउन), अनि वाक्य-वाक्य काट्छ।"""
+    parts = []
+    for st in steps:
+        for j, t in enumerate(st):
+            parts += [t, "<short pause>" if j < len(st) - 1 else "<long pause>"]
+    text = " ".join(parts[:-1])
+    full = AUD / "full.audio"
+    print(f"Gemini लाई एउटै request ({len(text)} अक्षर) पठाउँदै ...")
+    tts(text, full, voice, strict=True)
+    speed_up(full, VOICE_SPEED)
+    cuts = split_by_pauses(full, [t for st in steps for t in st])
+    plan, k, ok = [], 0, 0
+    for st in steps:
+        t, items = 0.5, []
+        for sent in st:
+            a, b = cuts[k], cuts[k + 1]
+            k += 1
+            f = AUD / f"s{k:03d}.wav"
+            run(["ffmpeg", "-y", "-i", str(full), "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}",
+                 "-ar", "44100", "-ac", "2", str(f)])
+            d = duration(f)
+            ok += 1
+            print(f"  ✓ {ok}: {sent[:28]} ({d:.1f}s)")
+            items.append(dict(text=sent, start=round(t, 2), dur=round(d, 2), file=f))
+            t += d + 0.05
         plan.append(dict(sent=items, dur=round(max(5.0, t + 1.2), 2)))
     return plan, ok
 
@@ -372,6 +495,27 @@ def music_track(total):
     return pad
 
 
+def write_summary(voice_used, ok):
+    """Actions run को Summary पेजमा आवाज रिपोर्ट देखाउँछ।"""
+    lines = ["### 🎙 आवाज रिपोर्ट",
+             f"- प्रयोग भएको आवाज: **{voice_used}**",
+             f"- Gemini model: `{_MODELS[0] if _MODELS else '-'}`",
+             f"- Gemini नेपाली आवाज: `{', '.join(_VOICE_CACHE.values()) or '-'}` (index {GEMINI_VOICE_INDEX})",
+             f"- बनेका वाक्य: {ok}",
+             f"- गति: {VOICE_SPEED}x"]
+    if voice_used == "google" and VOICE_OPTIONS[VOICE]["kind"] == "gemini":
+        lines.append("- ⚠ **Gemini बाट बन्न सकेन, Google आवाज प्रयोग भयो**")
+    if VOICE_LOG:
+        lines.append("- त्रुटिहरू:")
+        lines += [f"  - `{e[:230]}`" for e in VOICE_LOG[-4:]]
+    text = "\n".join(lines)
+    print(text)
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(text + "\n")
+
+
 def main():
     now = datetime.now(ZoneInfo("Asia/Kathmandu"))
     data, iso = build_data(now)
@@ -385,15 +529,17 @@ def main():
     voice_used = VOICE
     if VOICE_OPTIONS[VOICE]["kind"] == "gemini":
         try:
-            plan, ok = make_voice(steps, VOICE, stop_on_fail=True)
+            plan, ok = make_voice_single(steps, VOICE)
         except Exception as e:
             print(f"⚠ Gemini बाट आवाज बन्न सकेन ({e}). सबै आवाज Google (gTTS) मा बनाउँदै।")
             print("::warning::Gemini आवाज बन्न सकेन - Google आवाज प्रयोग भयो। माथिको 'gemini error' लाइन हेर्नुहोस्।")
+            VOICE_LOG.append(str(e))
             voice_used = "google"
             plan, ok = make_voice(steps, "google")
     else:
         plan, ok = make_voice(steps, VOICE)
     print(f"आवाज: {ok} वाक्य बने ({voice_used})")
+    write_summary(voice_used, ok)
     if ok == 0:
         raise SystemExit("❌ आवाज बन्न सकेन। माथिका 'failed' लाइनहरू हेर्नुहोस्।")
     data["timing"] = [dict(dur=p["dur"], sent=[{k: v for k, v in s.items() if k != "file"}
