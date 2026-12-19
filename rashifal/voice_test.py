@@ -10,7 +10,7 @@ TEXT = ("नमस्कार, आजको राशिफलमा स्व�
         "आत्मविश्वास उच्च रहनेछ। नयाँ अवसर आउन सक्छ, तर हतार नगर्नुहोला।")
 
 if os.environ.get("GEMINI_API_KEY"):
-    for gender, count in (("female", 5), ("male", 3)):
+    for gender, count in (("female", 3), ("male", 1)):
         voices = mv.nepali_voices(gender)
         print(f"== {gender}: {len(voices)} नेपाली आवाज भेटिए")
         for i, v in enumerate(voices[:count]):
