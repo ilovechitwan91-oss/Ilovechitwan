@@ -1,52 +1,23 @@
-name: Daily Rashifal
+name: Today Script
 
 on:
-  schedule:
-    - cron: "30 0 * * *"        # 06:15 AM नेपाल समय
   workflow_dispatch:
-    inputs:
-      post:
-        description: "Facebook मा पनि पोस्ट गर्ने?"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  script:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
-          cache-dependency-path: rashifal/requirements.txt
-
-      - name: Install
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-noto-core
-          pip install -r rashifal/requirements.txt
-          playwright install --with-deps chromium
-
-      - name: Build video
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python rashifal/make_video.py
-
+      - run: pip install -r rashifal/requirements.txt
+      - name: Make today's script
+        run: python rashifal/make_video.py --script-only
       - uses: actions/upload-artifact@v4
         with:
-          name: rashifal-video
-          path: output/*.mp4
-          retention-days: 7
-
-      - name: Post to Facebook
-        if: github.event_name == 'schedule' || inputs.post == true
-        env:
-          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
-          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
-        run: python rashifal/post_video.py
+          name: script
+          path: output/script.txt
