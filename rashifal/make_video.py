@@ -11,6 +11,7 @@ sys.stdout.reconfigure(line_buffering=True)
 import nepali_datetime
 from playwright.sync_api import sync_playwright
 
+VOICE_LOG = []
 ROOT = Path(__file__).resolve().parent      # rashifal/
 REPO = ROOT.parent
 OUT = REPO / "output"
@@ -79,6 +80,52 @@ def split_sentences(text):
     return [s.strip() for s in re.findall(r"[^।]+।?", text) if s.strip()]
 
 
+# ---------- हाम्रो पत्रोबाट राशिफल ----------
+RASHIFAL_SOURCE = os.environ.get("RASHIFAL_SOURCE") or "hamropatro"   # "hamropatro" वा "own" (आफ्नै बनाइएको लेख)
+HP_URL = "https://www.hamropatro.com/rashifal/daily"
+HP_MAX_SENTENCES = 3        # हरेक राशिको लेखबाट कति वाक्य लिने (भिडियो ३ मिनेट भित्र राख्न)
+HP_CREDIT = "स्रोत: हाम्रो पत्रो"
+HP_PATTERNS = ["मेष", "वृष|बृष", "मिथुन", "कर्कट", "सिंह", "कन्या", "तुला", "वृश्चिक|बृश्चिक", "धनु", "मकर", "कुम्भ", "मीन"]
+
+
+def parse_hamropatro(html):
+    import html as htmllib
+    text = re.sub(r"<(script|style).*?</\1>", " ", html, flags=re.S | re.I)
+    text = re.sub(r"<[^>]+>", "\n", text)
+    text = htmllib.unescape(text)
+    out = {}
+    for i, pat in enumerate(HP_PATTERNS):
+        m = re.search(rf"(?:{pat})\s*\([^)]*\)\s*(.+?)\s*आजको शुभ रंग\s*(.+?)\s*हो भने शुभ अंक\s*([०-९0-9]+)",
+                      text, flags=re.S)
+        if not m:
+            continue
+        body = re.sub(r"\s+", " ", m.group(1)).strip()
+        if len(body) < 20 or len(body) > 900:
+            continue
+        out[i] = dict(text=" ".join(split_sentences(body)[:HP_MAX_SENTENCES]),
+                      color=re.sub(r"\s+", " ", m.group(2)).strip(), num=dg(m.group(3)))
+    return out
+
+
+def fetch_hamropatro():
+    try:
+        import requests
+        r = requests.get(HP_URL, timeout=40, headers={
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36",
+            "Accept-Language": "ne,en;q=0.8"})
+        r.raise_for_status()
+        out = parse_hamropatro(r.text)
+        print(f"हाम्रो पत्रो: {len(out)}/12 राशि भेटिए")
+        if len(out) >= 10:
+            return out
+        VOICE_LOG.append(f"हाम्रो पत्रो: {len(out)}/12 मात्र भेटिए")
+    except Exception as e:
+        print("हाम्रो पत्रो fetch असफल:", e)
+        VOICE_LOG.append(f"हाम्रो पत्रो fetch असफल: {str(e)[:150]}")
+    print("⚠ आफ्नै बनाइएको लेख प्रयोग गर्दै")
+    return None
+
+
 def sign_sentences(sign):
     parts = split_sentences(sign["text"])
     parts[0] = f"{sign['n']} राशि। {parts[0]}"
@@ -92,9 +139,15 @@ def build_data(now):
     f = ROOT / "today.json"            # वैकल्पिक: {"मेष": "आजको लेख", ...}
     if f.exists():
         custom = json.loads(f.read_text(encoding="utf-8"))
-    signs = []
+    hp = fetch_hamropatro() if RASHIFAL_SOURCE == "hamropatro" else None
+    signs, used_hp = [], False
     for i, (n, e, g) in enumerate(SIGNS):
         s = seed(iso, i)
+        h = hp.get(i) if hp and not custom.get(n) else None
+        if h:       # हाम्रो पत्रोको असली लेख, रंग र अंक (नक्कली rating देखाउँदैनौं)
+            used_hp = True
+            signs.append(dict(n=n, e=e, g=g, text=h["text"], color=h["color"], num=h["num"], r=None))
+            continue
         text = custom.get(n) or f"{OPEN[s % 8]} {ADVICE[(s // 8) % 8]}"
         rates = [55 + (seed(iso, i, j) % 41) for j in range(4)]
         signs.append(dict(n=n, e=e, g=g, text=text, color=COLORS[(s // 64) % 12],
@@ -103,7 +156,7 @@ def build_data(now):
     return dict(
         d1=f"{WEEKDAYS[now.weekday()]}, {BS_MONTHS[bs.month - 1]} {dg(bs.day)}, {dg(bs.year)}",
         d2=f"{dg(now.day)} {AD_MONTHS[now.month - 1]} {dg(now.year)}",
-        signs=signs, presenter=PRESENTER_NAME,
+        signs=signs, presenter=PRESENTER_NAME, credit=HP_CREDIT if used_hp else None, iso=iso,
         intro="नमस्कार, आजको राशिफलमा स्वागत छ। हेरौं, आज तपाईंको राशिमा के छ।",
         outro="सबैलाई शुभ दिन। आफ्नो राशि कमेन्टमा लेख्नुहोस् र सेयर गर्न नबिर्सनुहोला।",
         photo=photo.as_uri() if photo.exists() else None), iso
@@ -176,7 +229,6 @@ async def _edge(text, path, opt):
 
 
 _MODELS = None
-VOICE_LOG = []
 
 
 def _gemini_request(url, key, text, voice, meta_key):
@@ -350,8 +402,12 @@ def make_voice(steps, voice=None, stop_on_fail=False):
     return plan, ok
 
 
+NOISE_DB = -38
+SPLIT_FALLBACK = False
+
+
 def _silences(path):
-    r = subprocess.run(["ffmpeg", "-i", str(path), "-af", "silencedetect=noise=-38dB:d=0.15",
+    r = subprocess.run(["ffmpeg", "-i", str(path), "-af", f"silencedetect=noise={NOISE_DB}dB:d=0.15",
                         "-f", "null", "-"], capture_output=True, text=True)
     starts = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", r.stderr)]
     ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", r.stderr)]
@@ -384,6 +440,8 @@ def split_by_pauses(path, sents):
         if all(0.4 * med <= r <= 2.3 * med for r in rates):
             cuts = pts
     if cuts is None:
+        global SPLIT_FALLBACK
+        SPLIT_FALLBACK = True
         print("⚠ वाक्य-सीमा pause बाट पत्ता लागेन, अक्षर-अनुपातबाट बाँड्दै")
         span, cum, cuts = tail - lead, 0, [lead]
         for c in chars:
@@ -392,17 +450,8 @@ def split_by_pauses(path, sents):
     return cuts
 
 
-def make_voice_single(steps, voice=None):
-    """पूरै narration एउटै Gemini request मा बनाउँछ (free quota बचाउन), अनि वाक्य-वाक्य काट्छ।"""
-    parts = []
-    for st in steps:
-        for j, t in enumerate(st):
-            parts += [t, "<short pause>" if j < len(st) - 1 else "<long pause>"]
-    text = " ".join(parts[:-1])
-    full = AUD / "full.audio"
-    print(f"Gemini लाई एउटै request ({len(text)} अक्षर) पठाउँदै ...")
-    tts(text, full, voice, strict=True)
-    speed_up(full, VOICE_SPEED)
+def _plan_from_audio(full, steps):
+    """एउटै लामो आवाज फाइललाई वाक्य-वाक्यमा काटेर योजना (plan) बनाउँछ।"""
     cuts = split_by_pauses(full, [t for st in steps for t in st])
     plan, k, ok = [], 0, 0
     for st in steps:
@@ -420,6 +469,65 @@ def make_voice_single(steps, voice=None):
             t += d + 0.05
         plan.append(dict(sent=items, dur=round(max(5.0, t + 1.2), 2)))
     return plan, ok
+
+
+def make_voice_single(steps, voice=None):
+    """पूरै narration एउटै Gemini request मा बनाउँछ (free quota बचाउन), अनि वाक्य-वाक्य काट्छ।"""
+    parts = []
+    for st in steps:
+        for j, t in enumerate(st):
+            parts += [t, "<short pause>" if j < len(st) - 1 else "<long pause>"]
+    text = " ".join(parts[:-1])
+    full = AUD / "full.audio"
+    print(f"Gemini लाई एउटै request ({len(text)} अक्षर) पठाउँदै ...")
+    tts(text, full, voice, strict=True)
+    speed_up(full, VOICE_SPEED)
+    return _plan_from_audio(full, steps)
+
+
+def find_external_voice(iso):
+    """आफ्नै रेकर्ड गरेको आवाज: rashifal/voice/<आजको-मिति>.mp3 (वा wav, m4a ...). पुरानो फाइल आज प्रयोग हुँदैन।"""
+    p = os.environ.get("VOICE_FILE")
+    if p and Path(p).exists():
+        return Path(p)
+    for ext in ("wav", "mp3", "m4a", "aac", "ogg", "opus", "flac"):
+        f = ROOT / "voice" / f"{iso}.{ext}"
+        if f.exists():
+            return f
+    return None
+
+
+def make_voice_external(steps, src):
+    global NOISE_DB, SPLIT_FALLBACK
+    full = AUD / "external.wav"
+    run(["ffmpeg", "-y", "-i", str(src), "-ar", "44100", "-ac", "1", str(full)])
+    sents = [t for st in steps for t in st]
+    for db in (-38, -34, -30, -45):          # रेकर्डिङमा पृष्ठभूमि आवाज भए धेरै चुपचाप-स्तर प्रयास
+        NOISE_DB, SPLIT_FALLBACK = db, False
+        split_by_pauses(full, sents)
+        if not SPLIT_FALLBACK:
+            break
+    if SPLIT_FALLBACK:
+        VOICE_LOG.append("बाहिरी आवाज: वाक्य बीचको pause पत्ता लागेन, अक्षर-अनुपातले बाँडियो (sync कम सही)")
+    return _plan_from_audio(full, steps)
+
+
+def write_script(data, steps):
+    """आजको स्क्रिप्ट: प्रत्येक वाक्य एक-एक लाइनमा। Actions को Summary पेजमा पनि देखाउँछ।"""
+    lines = [s for st in steps for s in st + [""]]
+    text = "\n".join(lines).strip() + "\n"
+    (OUT / "script.txt").write_text(text, encoding="utf-8")
+    print(text)
+    n = sum(1 for x in lines if x)
+    md = ["### 📝 आजको स्क्रिप्ट", f"- मिति: {data['d1']} ({data['d2']})", f"- जम्मा वाक्य: {n}",
+          "- प्रत्येक वाक्य पछि **१ सेकेन्ड रोकेर** पढ्नुहोस्। पृष्ठभूमि संगीत/आवाज नराख्नुहोस्।",
+          "- वाक्य यही क्रममा, शब्द जस्ताको तस्तै पढ्नुहोस् (लेख र आवाज मिल्नको लागि)।",
+          f"- रेकर्ड भएपछि फाइल यो नामले राख्नुहोस्: `rashifal/voice/{data['iso']}.mp3` (वा .wav / .m4a)",
+          "", "```text", text.strip(), "```"]
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("\n".join(md) + "\n")
 
 
 def concat_wavs(parts, out, extra=None):
@@ -526,8 +634,16 @@ def main():
     steps = ([split_sentences(data["intro"])]
              + [sign_sentences(s) for s in data["signs"]]
              + [split_sentences(data["outro"])])
+    if "--script-only" in sys.argv:
+        write_script(data, steps)
+        return
     voice_used = VOICE
-    if VOICE_OPTIONS[VOICE]["kind"] == "gemini":
+    ext = find_external_voice(iso)
+    if ext:
+        print(f"आफ्नै आवाज फाइल प्रयोग गर्दै: {ext}")
+        plan, ok = make_voice_external(steps, ext)
+        voice_used = f"बाहिरी फाइल ({ext.name})"
+    elif VOICE_OPTIONS[VOICE]["kind"] == "gemini":
         try:
             plan, ok = make_voice_single(steps, VOICE)
         except Exception as e:
@@ -576,7 +692,8 @@ def main():
     shutil.rmtree(AUD)
     (OUT / "caption.txt").write_text(
         f"🔮 आजको राशिफल | {data['d1']}\n{data['d2']}\n\n"
-        "आफ्नो राशि कमेन्टमा लेख्नुहोस्।\n\n#राशिफल #आजकोराशिफल #Chitwan",
+        + (f"{data['credit']} (hamropatro.com)\n\n" if data.get("credit") else "")
+        + "आफ्नो राशि कमेन्टमा लेख्नुहोस्।\n\n#राशिफल #आजकोराशिफल #Chitwan",
         encoding="utf-8")
     print("done:", video)
 
