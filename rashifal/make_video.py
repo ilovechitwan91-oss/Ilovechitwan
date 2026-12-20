@@ -85,6 +85,7 @@ RASHIFAL_SOURCE = os.environ.get("RASHIFAL_SOURCE") or "hamropatro"   # "hamropa
 HP_URL = "https://www.hamropatro.com/rashifal/daily"
 HP_MAX_SENTENCES = 3        # हरेक राशिको लेखबाट कति वाक्य लिने (भिडियो ३ मिनेट भित्र राख्न)
 HP_CREDIT = "स्रोत: हाम्रो पत्रो"
+HP_STATUS = "प्रयास गरिएन"
 HP_PATTERNS = ["मेष", "वृष|बृष", "मिथुन", "कर्कट", "सिंह", "कन्या", "तुला", "वृश्चिक|बृश्चिक", "धनु", "मकर", "कुम्भ", "मीन"]
 
 
@@ -113,15 +114,21 @@ def fetch_hamropatro():
         r = requests.get(HP_URL, timeout=40, headers={
             "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36",
             "Accept-Language": "ne,en;q=0.8"})
+        global HP_STATUS
+        print(f"हाम्रो पत्रो: HTTP {r.status_code}, {len(r.text)} अक्षर")
         r.raise_for_status()
         out = parse_hamropatro(r.text)
         print(f"हाम्रो पत्रो: {len(out)}/12 राशि भेटिए")
         if len(out) >= 10:
+            HP_STATUS = f"हाम्रो पत्रोबाट {len(out)}/12 राशि भेटिए"
             return out
-        VOICE_LOG.append(f"हाम्रो पत्रो: {len(out)}/12 मात्र भेटिए")
+        HP_STATUS = f"HTTP {r.status_code} आयो तर {len(out)}/12 राशि मात्र भेटिए (पेजको format फरक हुन सक्छ)"
+        snippet = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.text))[:300]
+        print("पेजको सुरुको अंश:", snippet)
     except Exception as e:
+        HP_STATUS = f"fetch असफल: {str(e)[:160]}"
         print("हाम्रो पत्रो fetch असफल:", e)
-        VOICE_LOG.append(f"हाम्रो पत्रो fetch असफल: {str(e)[:150]}")
+    VOICE_LOG.append(HP_STATUS)
     print("⚠ आफ्नै बनाइएको लेख प्रयोग गर्दै")
     return None
 
@@ -522,6 +529,7 @@ def write_script(data, steps):
     md = ["### 📝 आजको स्क्रिप्ट", f"- मिति: {data['d1']} ({data['d2']})", f"- जम्मा वाक्य: {n}",
           "- प्रत्येक वाक्य पछि **१ सेकेन्ड रोकेर** पढ्नुहोस्। पृष्ठभूमि संगीत/आवाज नराख्नुहोस्।",
           "- वाक्य यही क्रममा, शब्द जस्ताको तस्तै पढ्नुहोस् (लेख र आवाज मिल्नको लागि)।",
+          f"- लेखको स्रोत: **{'हाम्रो पत्रो' if data.get('credit') else 'आफ्नै बनाइएको (हाम्रो पत्रोबाट आएन)'}** — {HP_STATUS}",
           f"- रेकर्ड भएपछि फाइल यो नामले राख्नुहोस्: `rashifal/voice/{data['iso']}.mp3` (वा .wav / .m4a)",
           "", "```text", text.strip(), "```"]
     path = os.environ.get("GITHUB_STEP_SUMMARY")
